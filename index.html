@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ShortyClips</title>
+<meta name="theme-color" content="#131316">
+<meta name="description" content="Turn any video into a captioned vertical short.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ShortyClips">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Bangers&family=Bebas+Neue&family=Luckiest+Guy&family=Montserrat:wght@900&family=Outfit:wght@400;500;600;700&family=Titan+One&display=swap" rel="stylesheet">
@@ -127,6 +136,7 @@ details summary{cursor:pointer;font-weight:600;min-height:36px;display:flex;alig
 .cw{position:absolute;top:2px;height:40px;border-radius:7px;background:#ffcc00;color:#111;font-size:13px;font-weight:700;line-height:40px;padding:0 10px 0 6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:grab;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25);touch-action:none;user-select:none}
 .cw:nth-child(even){background:#ffe066}
 .cw.sm::after{display:none}
+.cw.sm{padding:0 1px;font-size:11px;text-overflow:clip;text-align:center}
 .cw::after{content:"";position:absolute;right:0;top:0;bottom:0;width:9px;background:rgba(0,0,0,.25);cursor:ew-resize}
 .cw.on{background:#ff3d7f;color:#fff}
 .cw.sel{box-shadow:0 0 0 3px #fff,inset 0 0 0 1px rgba(0,0,0,.25);z-index:1}
@@ -135,7 +145,37 @@ details summary{cursor:pointer;font-weight:600;min-height:36px;display:flex;alig
 #ctPh::before{content:"";position:absolute;top:0;left:-6px;border:7px solid transparent;border-top-color:#fff}
 @media(max-width:1180px){main{grid-template-columns:minmax(0,1fr) auto}.side{grid-column:1/-1}}
 
-@media(max-width:720px){main{grid-template-columns:minmax(0,1fr)}.pv{position:static}#out{height:auto;width:min(100%,380px)}}
+header{align-items:center}
+.logo{height:34px;width:auto;display:block;margin-right:-6px;align-self:center}
+@media(max-width:720px){.logo{height:28px}}
+#iosTip{margin:0 max(3vw,16px) 8px;font-size:15px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.mnav{display:none}
+@media(max-width:720px){
+  header{padding:8px 12px 4px;gap:8px}header h1{font-size:22px}header p{display:none}
+  main{grid-template-columns:minmax(0,1fr);gap:10px;padding:4px 10px 84px}
+  .pv{order:-1;position:sticky;top:0;z-index:5;background:var(--bg);padding:4px 0 6px;gap:6px;box-shadow:0 10px 14px -12px rgba(0,0,0,.6)}
+  #out{height:min(38vh,400px);width:auto;border-radius:12px}
+  .pvbar .btn{min-height:38px}
+  .card{padding:12px}
+  .side .tabs{display:none}
+  body[data-mt] #srcCard,body[data-mt] .ctl,body[data-mt] .side{display:none}
+  body[data-mt=clip] #srcCard{display:block}
+  body[data-mt=time] .ctl{display:grid}
+  body[data-mt=cap] .side,body[data-mt=lay] .side,body[data-mt=sty] .side,body[data-mt=exp] .side{display:block}
+  #stage{--sh:34vh}
+  .mnav{display:grid;grid-template-columns:repeat(6,1fr);position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--panel);border-top:1px solid var(--line);padding:4px 2px calc(4px + env(safe-area-inset-bottom))}
+  .mnav button{background:none;border:0;color:var(--mute);font:600 11px Outfit,sans-serif;display:grid;justify-items:center;gap:1px;min-height:52px;padding:4px 0;cursor:pointer;border-radius:10px}
+  .mnav button i{font-style:normal;font-size:18px;line-height:1.2}
+  .mnav button[aria-pressed=true]{color:var(--pink);background:color-mix(in srgb,var(--pink) 10%,transparent)}
+  .wh{display:none!important}
+  .wr{grid-template-columns:1fr 1fr 40px 40px 40px;padding:6px 0;border-bottom:1px solid var(--line);border-radius:0}
+  .wr input[data-k=w]{grid-column:1/-1;order:-1}
+  #wl{max-height:none}
+  .ctbar h2{width:100%}
+  #cti{height:150px}
+  .tctl{grid-template-columns:44px repeat(2,minmax(0,1fr)) minmax(70px,1.4fr) repeat(2,minmax(0,1fr))}.tctl .pb{grid-column:2/-1}
+  #iosTip{margin:0 10px 8px}
+}
 h2{margin:0}.hd{justify-content:space-between;margin-bottom:10px}
 #chg{min-height:34px}
 .hint{margin:0;font-size:12.5px;line-height:1.35;color:var(--mute)}
@@ -167,7 +207,8 @@ h2{margin:0}.hd{justify-content:space-between;margin-bottom:10px}
 </style>
 </head>
 <body>
-<header><h1>Shorty<b>Clips</b></h1><p>Turn any video into a vertical short with word-by-word captions. Up to 60&nbsp;s, exported at 1080×1920.</p></header>
+<header><img class="logo" src="logo.png" alt="" width="34" height="37"><h1>Shorty<b>Clips</b></h1><p>Turn any video into a vertical short with word-by-word captions. Up to 60&nbsp;s, exported at 1080×1920.</p><span style="flex:1"></span><button class="btn sm pri" id="install" hidden>Install app</button></header>
+<div id="iosTip" class="card" hidden><b>Install on iPhone/iPad:</b> tap the Share button <span aria-hidden="true">⬆︎</span> in Safari, then <b>Add to Home Screen</b>. <button class="btn sm" id="iosClose">Got it</button></div>
 <main>
   <section class="card lock" id="srcCard">
     <div class="row hd"><h2>Source video</h2><label class="btn sm" for="file" id="chg" hidden>Change video</label></div>
@@ -258,6 +299,7 @@ h2{margin:0}.hd{justify-content:space-between;margin-bottom:10px}
       <div id="wl"><p class="muted" style="margin:0">No captions yet.</p></div>
       <div class="row" style="gap:6px">
         <button class="btn sm" id="clr">Clear all words</button>
+        <button class="btn sm" id="fitw" title="Re-time the clip's words to the speech in the waveform, keeping their order and roughly where they are">Fit words to waveform</button>
         <span style="flex:1"></span>
         <span class="muted" style="font-size:13px">Shift all words</span>
         <button class="btn sm" id="sa-" title="Make all captions 0.1 s earlier">−0.1 s</button>
@@ -291,10 +333,12 @@ h2{margin:0}.hd{justify-content:space-between;margin-bottom:10px}
     </div>
 
     <div class="pane stack" id="pExp" hidden>
-      <p class="muted" style="margin:0">Renders your clip at 1080×1920 in real time — keep this tab open and visible while it records.</p>
+      <p class="muted" style="margin:0">Renders your clip at 1080×1920 in real time — keep this tab open and visible while it records. MP4 plays everywhere (phones, Instagram); WebM is the most reliable in Chrome. If one format fails, the app switches to the other automatically.</p>
       <div class="row lock">
+        <label class="fld" style="flex:1">Format
+          <select id="fmt"><option value="mp4">MP4</option><option value="webm">WebM</option></select></label>
         <label class="fld" style="flex:1">Frame rate
-          <select id="fps"><option value="30">30 fps (smaller file)</option><option value="60">60 fps (smoother)</option></select></label>
+          <select id="fps"><option value="30">30 fps</option><option value="60">60 fps</option></select></label>
       </div>
       <div class="row">
         <button class="btn pri" id="exp" disabled>Export 1080p video</button>
@@ -304,7 +348,7 @@ h2{margin:0}.hd{justify-content:space-between;margin-bottom:10px}
       <div id="expMsg" class="muted"></div>
       <div id="resWrap" class="stack" hidden>
         <video id="res" controls playsinline></video>
-        <button class="btn pri" id="save">Save video</button>
+        <div class="row"><button class="btn pri" id="save" style="flex:1">Save video</button><button class="btn" id="share" hidden style="flex:1">Share / Save to phone</button></div>
       </div>
     </div>
   </section>
@@ -328,6 +372,14 @@ h2{margin:0}.hd{justify-content:space-between;margin-bottom:10px}
     <p class="hint">Drag across the waveform to scrub with sound · drag a word to move it, its dark right edge to lengthen it · tap a word to jump · ← / → step 0.1 s (Shift = 1 s)</p>
   </section>
 </main>
+<nav class="mnav" id="mnav" aria-label="Sections">
+  <button data-mt="clip" aria-pressed="true"><i>✂</i>Clip</button>
+  <button data-mt="time" aria-pressed="false"><i>〰</i>Timeline</button>
+  <button data-mt="cap" aria-pressed="false"><i>Aa</i>Captions</button>
+  <button data-mt="lay" aria-pressed="false"><i>▦</i>Layout</button>
+  <button data-mt="sty" aria-pressed="false"><i>✎</i>Style</button>
+  <button data-mt="exp" aria-pressed="false"><i>⬇</i>Export</button>
+</nav>
 
 <script>
 {
@@ -606,6 +658,18 @@ function audio(){
 const BIG=300*1048576;
 const covers=(a,b)=>S.pcm&&S.po<=Math.floor(a*16000)+4800&&S.po+S.pcm.length>=Math.floor(b*16000)-4800;
 const smp=i=>S.pcm[i-S.po]||0;
+/* voice band (250–3500 Hz) copy of the audio: ignores rumble, bass and hiss when finding speech */
+function bandOf(x){
+  const fs=16000,co=(f,hp)=>{const w=2*Math.PI*f/fs,c=Math.cos(w),al=Math.sin(w)/(2*Math.SQRT1_2),a0=1+al;return hp?[(1+c)/2/a0,-(1+c)/a0,(1+c)/2/a0,-2*c/a0,(1-al)/a0]:[(1-c)/2/a0,(1-c)/a0,(1-c)/2/a0,-2*c/a0,(1-al)/a0]};
+  let src=x;
+  for(const [b0,b1,b2,a1,a2] of [co(250,true),co(3500,false)]){
+    const y=new Float32Array(src.length);let x1=0,x2=0,y1=0,y2=0;
+    for(let i=0;i<src.length;i++){const xi=src[i],yi=b0*xi+b1*x1+b2*x2-a1*y1-a2*y2;x2=x1;x1=xi;y2=y1;y1=yi;y[i]=yi}
+    src=y;
+  }
+  return src;
+}
+const smpB=i=>(S.band||S.pcm)[i-S.po]||0;
 const pSlice=(x,y)=>S.pcm.slice(Math.max(0,x-S.po),Math.max(0,y-S.po));
 async function pcm(capture=true){
   if(covers(S.a,S.b))return S.pcm;
@@ -624,7 +688,7 @@ async function pcm(capture=true){
       }catch(e){console.warn('whole-file decode failed, recording clip audio instead',e);S.noDecode=true;out=null}
     }
     if(!out){if(!capture)return null;const r=await captureClip(S.a,S.b);out=r.data;po=r.po}
-    if(f===S.file){S.pcm=out;S.po=po}
+    if(f===S.file){S.pcm=out;S.po=po;S.band=bandOf(out)}
     return out;
   })();
   try{return await S.pcmP}finally{S.pcmP=null}
@@ -758,8 +822,14 @@ requestAnimationFrame(tick);
 
 /* ---------- captions ---------- */
 function status(m,err){$('status').textContent=m;$('status').classList.toggle('err',!!err)}
+const tenth=t=>S.a+Math.round((t-S.a)*10)/10;
+const r1=x=>Math.round(x*10)/10;
 function setWords(ws){
+  ws.forEach(w=>{w.t=Math.max(0,tenth(w.t));w.e=Math.max(w.t+.1,tenth(w.e))});
   ws.sort((a,b)=>a.t-b.t);
+  // no two words share time: each starts at least 0.1 s after the previous one and ends before the next starts
+  for(let i=1;i<ws.length;i++)if(ws[i].t<ws[i-1].t+.1-1e-6)ws[i].t=S.a+r1(ws[i-1].t-S.a+.1);
+  for(let i=0;i<ws.length;i++){const w=ws[i],n=ws[i+1];if(w.e<w.t+.1)w.e=S.a+r1(w.t-S.a+.1);if(n&&w.e>n.t)w.e=n.t}
   ws.forEach((w,i)=>{if(!(w.e>w.t))w.e=ws[i+1]?Math.min(ws[i+1].t,w.t+.6):w.t+.5});
   S.words=ws;S.act=-2;regroup();renderWords();
 }
@@ -784,8 +854,8 @@ $('wl').addEventListener('click',e=>{
   if(b.dataset.k==='setE'){w.e=Math.max(w.t+.05,v.currentTime);setWords(S.words)}
 });
 $('add').addEventListener('click',()=>{
-  const t=v.currentTime;S.words.push({w:'WORD',t,e:t+.4});setWords(S.words);
-  const i=S.words.findIndex(x=>x.t===t);const inp=$('wl').children[i]?.querySelector('[data-k=w]');if(inp){inp.focus();inp.select()}
+  const t=v.currentTime,nw={w:'WORD',t,e:t+.4};S.words.push(nw);setWords(S.words);selectWord(nw);
+  const i=S.words.indexOf(nw);const inp=$('wl').children[i]?.querySelector('[data-k=w]');if(inp){inp.focus();inp.select();inp.scrollIntoView({block:'nearest'})}
 });
 /* selection: nudge only the selected word */
 function selectWord(w){
@@ -799,7 +869,11 @@ function selectWord(w){
 }
 function nudgeSel(d){
   const w=S.selW;if(!w||S.words.indexOf(w)<0)return;
-  w.t=clamp(w.t+d,0,S.dur-.05);w.e=Math.max(w.t+.05,w.e+d);
+  const i=S.words.indexOf(w),pv=S.words[i-1],nx=S.words[i+1],len=w.e-w.t;
+  const lo=pv?pv.e:0,hi=nx?nx.t:S.dur;
+  const nt=clamp(w.t+d,lo,Math.max(lo,hi-len));
+  if(Math.abs(nt-w.t)<1e-6){status(d>0?'The next word is in the way — move it first or shorten this one.':'The previous word is in the way — move it first.');return}
+  w.t=nt;w.e=Math.min(nt+len,hi);
   v.pause();setWords(S.words);v.currentTime=clamp(w.t+.01,0,S.dur);
   const r=$('wl').querySelector('.wr.sel');if(r)r.scrollIntoView({block:'nearest'});
 }
@@ -810,6 +884,20 @@ $('sa+').addEventListener('click',()=>{S.words.forEach(w=>{w.t+=.1;w.e+=.1});set
 $('wl').addEventListener('pointerdown',e=>{const r=e.target.closest('.wr');if(r&&!e.target.closest('[data-k=del]'))selectWord(S.words[+r.dataset.i])});
 $('wl').addEventListener('focusin',e=>{const r=e.target.closest('.wr');if(r)selectWord(S.words[+r.dataset.i])});
 $('clr').addEventListener('click',()=>{S.words=[];setWords([])});
+$('fitw').addEventListener('click',async()=>{
+  if(!S.ready)return;const inClip=S.words.filter(w=>w.t>=S.a&&w.t<S.b);
+  if(!inClip.length){status('No words in this clip to fit yet.',true);return}
+  try{
+    status('Reading the audio…');await pcm();ctRender();
+    const wins=windowsOf(Math.floor(S.a*SR),Math.floor(S.b*SR)),out=[];
+    for(const [w0,w1] of wins){
+      const ws=inClip.filter(w=>w.t*SR>=w0&&w.t*SR<w1);if(!ws.length)continue;
+      const al=alignWords(ws.map(w=>w.w),w0,w1);
+      ws.forEach((w,i)=>{w.t=al[i].t;w.e=al[i].e;out.push(w)});
+    }
+    setWords(S.words);status(`Fitted ${out.length} words to the speech in the waveform.`);
+  }catch(err){console.error(err);status("Couldn't read this video's audio: "+(err.message||err),true)}
+});
 
 /* speech engine: bundled with the app when its files are next to it, otherwise from the web */
 async function getASR(){
@@ -840,7 +928,7 @@ async function getASR(){
   return S.asr;
 }
 const SR=16000;
-function rmsOf(s0,s1){const fr=320,n=Math.max(1,Math.floor((s1-s0)/fr)),r=new Float32Array(n);for(let i=0;i<n;i++){let q=0;const o=s0+i*fr;for(let j=0;j<fr;j++){const x=smp(o+j);q+=x*x}r[i]=Math.sqrt(q/fr)}return r}
+function rmsOf(s0,s1){const fr=320,n=Math.max(1,Math.floor((s1-s0)/fr)),r=new Float32Array(n);for(let i=0;i<n;i++){let q=0;const o=s0+i*fr;for(let j=0;j<fr;j++){const x=smpB(o+j);q+=x*x}r[i]=Math.sqrt(q/fr)}return r}
 function speechThr(r){const so=[...r].sort((x,y)=>x-y),n=so.length,lo=so[Math.floor(n*.1)]||0,hi=so[Math.floor(n*.95)]||0;return Math.max(lo*2.5,Math.sqrt(lo*hi)*.45,1e-4)}
 /* spread words over the voiced parts between samples s0..s1, weighting by word length */
 function alignWords(words,s0,s1,thr){
@@ -925,10 +1013,11 @@ function ctDraw(){
     for(let x=0;x<cw;x++){const i0=Math.max(0,Math.floor(s0+x*per)),i1=Math.min(a.length,Math.floor(s0+(x+1)*per));if(i1<=i0)continue;let mn=0,mx=0;for(let i=i0;i<i1;i+=Math.max(1,Math.floor((i1-i0)/64))){const v=a[i];if(v<mn)mn=v;if(v>mx)mx=v}const y0=Hh/2-mx*k*Hh*.48,y1=Hh/2-mn*k*Hh*.48;g.fillRect(x,y0,1,Math.max(1,y1-y0))}
   }else{g.fillStyle='#555';g.font='24px Outfit,sans-serif';g.fillText(S.pcmP?'Reading audio…':S.pcm?'Moved the clip? Auto-caption again to load this part’s waveform':S.file&&(S.file.size>=BIG||S.dur>1200)||S.noDecode?'Long or large video: the waveform appears after you auto-caption':'Reading audio…',12,Hh/2+8)}
   // words
-  $('ctWords').innerHTML=S.words.map((w,i)=>{if(w.e<=S.a||w.t>=S.b)return'';const x=(w.t-S.a)*pps,wd=Math.max(14,(w.e-w.t)*pps);return`<div class="cw${wd<=30?' sm':''}${w===S.selW?' sel':''}" data-i="${i}" style="left:${x}px;width:${wd}px" title="${esc(w.w)} · ${fmtR(w.t-S.a)}">${esc(w.w)}</div>`}).join('');
+  $('ctWords').innerHTML=S.words.map((w,i)=>{if(w.e<=S.a||w.t>=S.b)return'';const x=(w.t-S.a)*pps,wd=chipW(w);return`<div class="cw${wd<=30?' sm':''}${w===S.selW?' sel':''}" data-i="${i}" style="left:${x}px;width:${wd}px" title="${esc(w.w)} · ${fmtR(w.t-S.a)}">${esc(w.w)}</div>`}).join('');
   S.ctAct=-2;ctPh(v.currentTime);
   const si=S.selW?S.words.indexOf(S.selW):-1;if(si>=0)$('ctWords').querySelector(`.cw[data-i="${si}"]`)?.classList.add('sel');
 }
+function chipW(w){const i=S.words.indexOf(w),nx=S.words[i+1],room=nx?(nx.t-w.t)*S.pps-2:1e9;return Math.max(4,Math.min(Math.max(14,(w.e-w.t)*S.pps),room))}
 function ctPh(t){
   if(!S.ready)return;
   const x=(t-S.a)*(S.pps||1);$('ctPh').style.left=x+'px';
@@ -955,11 +1044,12 @@ $('ctWords').addEventListener('pointerdown',e=>{
   e.preventDefault();el.setPointerCapture(e.pointerId);v.pause();
   const i=+el.dataset.i,w=S.words[i];selectWord(w);const R=el.getBoundingClientRect(),mode=R.width>30&&e.clientX>R.right-12?'end':'move',x0=e.clientX,t0=w.t,e0=w.e;let moved=false;
   el.classList.add('drag');
+  const pv=S.words[i-1],nx=S.words[i+1],lo=pv?pv.e:0,hi=nx?nx.t:S.dur; // neighbours block the drag: words never overlap
   const mv=ev=>{
     const dx=ev.clientX-x0;if(Math.abs(dx)>3)moved=true;if(!moved)return;
     const dt=dx/S.pps;
-    if(mode==='move'){const d=e0-t0;w.t=clamp(t0+dt,0,S.dur-.05);w.e=w.t+d;el.style.left=(w.t-S.a)*S.pps+'px';v.currentTime=clamp(w.t+.01,0,S.dur)}
-    else{w.e=Math.max(w.t+.05,e0+dt);el.style.width=Math.max(14,(w.e-w.t)*S.pps)+'px';v.currentTime=clamp(w.e-.02,0,S.dur)}
+    if(mode==='move'){const d=e0-t0;w.t=clamp(t0+dt,lo,Math.max(lo,hi-d));w.e=Math.min(w.t+d,hi);el.style.left=(w.t-S.a)*S.pps+'px';el.style.width=chipW(w)+'px';v.currentTime=clamp(w.t+.01,0,S.dur)}
+    else{w.e=clamp(e0+dt,w.t+.1,hi);el.style.width=chipW(w)+'px';v.currentTime=clamp(w.e-.02,0,S.dur)}
     el.title=w.w+' · '+fmtR(w.t-S.a);regroup();
   };
   const up=()=>{el.removeEventListener('pointermove',mv);el.removeEventListener('pointerup',up);el.removeEventListener('pointercancel',up);el.classList.remove('drag');
@@ -1018,42 +1108,99 @@ document.fonts.load(`80px "${S.st.font}"`).then(mark);
 document.fonts.ready.then(mark);
 
 /* tabs */
+/* phone: bottom section bar */
+const MT={cap:'pCap',lay:'pLay',sty:'pSty',exp:'pExp'};
+function setMT(mt){
+  document.body.dataset.mt=mt;
+  document.querySelectorAll('#mnav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mt===mt));
+  if(MT[mt])document.querySelector(`.tabs button[data-p="${MT[mt]}"]`)?.click();
+  if(mt==='time'&&S.ready){S.pps=0;ctRender()}
+  if(mt==='clip'&&S.ready){placeTrim();thumbs()}
+  window.scrollTo({top:0});
+}
+$('mnav').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setMT(b.dataset.mt)});
+document.body.dataset.mt='clip';
+/* install as an app (works when hosted, e.g. GitHub Pages) */
+let instEvt=null;
+const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEvt=e;if(!standalone)$('install').hidden=false});
+$('install').addEventListener('click',async()=>{
+  if(instEvt){instEvt.prompt();try{await instEvt.userChoice}catch(_){}instEvt=null;$('install').hidden=true}
+  else $('iosTip').hidden=false;
+});
+$('iosClose').addEventListener('click',()=>{$('iosTip').hidden=true});
+window.addEventListener('appinstalled',()=>{$('install').hidden=true});
+const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const framed=(()=>{try{return window.top!==window}catch(_){return true}})();
+if(isIOS&&!standalone&&!framed)$('install').hidden=false;
+if('serviceWorker' in navigator&&!framed&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(e=>console.warn('offline cache not available',e));
 document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{
   document.querySelectorAll('.tabs button').forEach(x=>{x.setAttribute('aria-selected',x===b);$(x.dataset.p).hidden=x!==b});
 }));
 
 /* ---------- export ---------- */
-function pickMime(){
-  const c=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1.4d0028,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
-  return c.find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m));
+function mimes(){
+  const c=['video/mp4;codecs=avc1.4d002a,mp4a.40.2','video/mp4;codecs=avc1.64002a,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+  return window.MediaRecorder?c.filter(m=>MediaRecorder.isTypeSupported(m)):[];
+}
+/* record the clip once with one format; resolves {blob} or {fail:reason} or {cancelled:true} */
+async function recordOnce(mime,fps){
+  const stream=cv.captureStream(fps);
+  S.dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+  let rec;
+  try{rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:fps>30?16e6:12e6,audioBitsPerSecond:192e3})}
+  catch(e){stream.getVideoTracks().forEach(t=>t.stop());return{fail:String(e.message||e)}}
+  const chunks=[];let bytes=0,err=null,cancelled=false;
+  rec.ondataavailable=e=>{if(e.data&&e.data.size){chunks.push(e.data);bytes+=e.data.size}};
+  rec.onerror=e=>{err=(e.error&&e.error.message)||'recorder error';S.exp&&S.exp.finish()};
+  v.pause();v.playbackRate=1;v.currentTime=S.a;await once(v,'seeked');draw();
+  const done=new Promise(res=>{rec.onstop=res});
+  S.exp={finish(){v.pause();if(rec.state!=='inactive')try{rec.stop()}catch(_){}}};
+  $('cancel').onclick=()=>{cancelled=true;S.exp.finish()};
+  try{rec.start(250)}catch(e){stream.getVideoTracks().forEach(t=>t.stop());S.exp=null;return{fail:String(e.message||e)}}
+  // health check: a working recorder delivers data within a couple of seconds
+  // WebM streams data while recording, so a silent recorder can be caught early; MP4 may hold everything until the end
+  const health=mime.includes('webm')?setTimeout(()=>{if(bytes<1024&&!cancelled){err=err||'no video data';S.exp&&S.exp.finish()}},4000):0;
+  try{await v.play()}catch(e){err='playback blocked: '+(e.message||e);S.exp.finish()}
+  await done;clearTimeout(health);
+  S.exp=null;stream.getVideoTracks().forEach(t=>t.stop());
+  if(cancelled)return{cancelled:true};
+  const blob=new Blob(chunks,{type:mime.split(';')[0]});
+  if(err||blob.size<20000)return{fail:err||'empty file'};
+  return{blob};
 }
 $('exp').addEventListener('click',async()=>{
   if(!S.ready||S.exp)return;
-  const mime=pickMime();if(!mime){$('expMsg').textContent="This browser can't record video. Try Chrome, Edge or Safari.";return}
-  audio();
+  const pref=$('fmt').value,all=mimes(),list=pref==='webm'?all.filter(m=>m.includes('webm')).concat(all.filter(m=>m.includes('mp4'))):all;if(!list.length){$('expMsg').textContent="This browser can't record video. Try Chrome, Edge or Safari.";return}
+  audio();await S.ac.resume().catch(()=>{});
   await document.fonts.load(`${S.st.font==='Montserrat'?'900 ':''}80px "${S.st.font}"`).catch(()=>{});
-  const fps=+$('fps').value,stream=cv.captureStream(fps);
-  S.dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
-  const rec=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:fps>30?16e6:12e6,audioBitsPerSecond:192e3});
-  const chunks=[];rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  const fps=+$('fps').value;
   document.body.classList.add('busy');$('exp').disabled=true;$('cancel').hidden=false;$('prog').hidden=false;$('prog').value=0;$('resWrap').hidden=true;
-  $('expMsg').textContent='Recording your short… keep this tab in front.';
-  v.pause();v.playbackRate=1;v.currentTime=S.a;await once(v,'seeked');draw();
-  let cancelled=false;
-  const done=new Promise(res=>{S.exp={finish(){v.pause();if(rec.state!=='inactive')rec.stop()}};rec.onstop=res});
-  $('cancel').onclick=()=>{cancelled=true;S.exp.finish()};
-  rec.start(250);
-  try{await v.play()}catch(e){cancelled=true;S.exp.finish()}
-  await done;
-  S.exp=null;stream.getVideoTracks().forEach(t=>t.stop());
+  let out=null,lastErr='',tried=0;
+  // try each container family once (MP4 first, then WebM)
+  const tryList=[list.find(m=>m.includes(pref)),list.find(m=>!m.includes(pref))].filter(Boolean);
+  for(const m of tryList){
+    $('expMsg').textContent=tried?`${pref.toUpperCase()} didn't work on this device (${lastErr}). Recording again as ${m.includes('mp4')?'MP4':'WebM'}…`:'Recording your short… keep this tab in front.';
+    tried++;
+    const r=await recordOnce(m,fps);
+    if(r.cancelled){out={cancelled:true};break}
+    if(r.blob){out={blob:r.blob,mime:m};break}
+    lastErr=r.fail;console.warn('export attempt failed',m,r.fail);
+  }
   document.body.classList.remove('busy');$('exp').disabled=false;$('cancel').hidden=true;$('prog').hidden=true;
   v.currentTime=S.a;v.playbackRate=+$('speed').value;
-  if(cancelled){$('expMsg').textContent='Export cancelled.';return}
-  const blob=new Blob(chunks,{type:mime.split(';')[0]}),ext=mime.includes('mp4')?'mp4':'webm';
+  if(!out){$('expMsg').textContent=`Export failed on this device (${lastErr}). Try 30 fps, or another browser such as Chrome or Edge.`;return}
+  if(out.cancelled){$('expMsg').textContent='Export cancelled.';return}
+  const blob=out.blob,ext=out.mime.includes('mp4')?'mp4':'webm';
   if(S.resUrl)URL.revokeObjectURL(S.resUrl);
   S.res={blob,name:`shortyclips-1080p-${Date.now().toString(36)}.${ext}`};S.resUrl=URL.createObjectURL(blob);
   $('res').src=S.resUrl;$('resWrap').hidden=false;
-  $('expMsg').textContent=`Done: 1080×1920 ${ext.toUpperCase()}, ${(blob.size/1048576).toFixed(1)} MB.`+(ext==='webm'?' (This browser records WebM; use Chrome 126+ or Safari for MP4.)':'');
+  $('share').hidden=!(navigator.canShare&&navigator.canShare({files:[new File([blob],S.res.name,{type:blob.type})]}));
+  $('expMsg').textContent=`Done: 1080×1920 ${ext.toUpperCase()} at ${fps} fps, ${(blob.size/1048576).toFixed(1)} MB.`+(ext==='webm'?' (Saved as WebM — YouTube, TikTok and most apps accept it.)':'');
+});
+$('share').addEventListener('click',async()=>{
+  if(!S.res)return;
+  try{await navigator.share({files:[new File([S.res.blob],S.res.name,{type:S.res.blob.type})],title:'ShortyClips video'})}catch(e){if(e.name!=='AbortError')$('expMsg').textContent="Couldn't open the share menu: "+(e.message||e)}
 });
 $('save').addEventListener('click',async()=>{
   if(!S.res)return;
