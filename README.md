@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://YOUR-USERNAME.github.io/YOUR-REPO/"><b>▶ Open ShortyClips</b></a>
+  <a href="https://gabrielsnowboy.github.io/ShortyClips/"><b>▶ Open ShortyClips</b></a>
 </p>
 
 ---
