@@ -155,6 +155,17 @@ header{align-items:center}
 @media(max-width:720px){.logo{height:28px}}
 #iosTip{margin:0 max(3vw,16px) 8px;font-size:15px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .mnav{display:none}
+.saved{font-size:12.5px;color:var(--mute);white-space:nowrap}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:40;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 8px 8px 14px;display:flex;gap:8px;align-items:center;box-shadow:0 12px 30px -10px rgba(0,0,0,.5);max-width:min(92vw,640px);font-size:14.5px}
+#sessDlg{border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--ink);width:min(640px,94vw);max-height:84vh;padding:16px}
+#sessDlg::backdrop{background:rgba(0,0,0,.55)}
+.se{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.se b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.se small{color:var(--mute);font-size:13px}
+.se .row{gap:6px;flex-wrap:nowrap}
+#recentList{display:grid;gap:6px;text-align:left;max-width:420px;margin:0 auto}
+.rc{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;border:1px solid var(--line);background:var(--field);border-radius:10px;padding:8px 10px;cursor:pointer;color:var(--ink);font:inherit;text-align:left}
+.rc b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14.5px}.rc small{grid-column:1;color:var(--mute);font-size:12.5px}.rc span{grid-row:1/3;grid-column:2;color:var(--pink);font-weight:600;font-size:13px}
+@media(max-width:720px){.saved{display:none}.toast{bottom:76px}}
 @media(max-width:720px){
   header{padding:8px 12px 4px;gap:8px}header h1{font-size:22px}header p{display:none}
   main{grid-template-columns:minmax(0,1fr);gap:10px;padding:4px 10px 84px}
@@ -212,7 +223,8 @@ h2{margin:0}.hd{justify-content:space-between;margin-bottom:10px}
 </style>
 </head>
 <body>
-<header><img class="logo" src="logo.png" alt="" width="34" height="37"><h1>Shorty<b>Clips</b></h1><p>Turn any video into a vertical short with word-by-word captions. Up to 60&nbsp;s, exported at 1080×1920.</p><span style="flex:1"></span><button class="btn sm pri" id="install" hidden>Install app</button></header>
+<header><img class="logo" src="logo.png" alt="" width="34" height="37"><h1>Shorty<b>Clips</b></h1><p>Turn any video into a vertical short with word-by-word captions. Up to 60&nbsp;s, exported at 1080×1920.</p><span style="flex:1"></span><span class="saved" id="savedLab" aria-live="polite"></span><button class="btn sm" id="sessBtn" title="Saved sessions">Sessions</button><button class="btn sm pri" id="install" hidden>Install app</button></header>
+<div class="toast" id="toast" hidden><span id="toastMsg"></span><button class="btn sm" id="toastBtn" hidden></button><button class="btn sm" id="toastX" aria-label="Close">×</button></div>
 <div id="iosTip" class="card" hidden><b>Install on iPhone/iPad:</b> tap the Share button <span aria-hidden="true">⬆︎</span> in Safari, then <b>Add to Home Screen</b>. <button class="btn sm" id="iosClose">Got it</button></div>
 <main>
   <section class="card lock" id="srcCard">
@@ -223,6 +235,7 @@ h2{margin:0}.hd{justify-content:space-between;margin-bottom:10px}
         <label class="btn pri" for="file">Choose video</label>
         <input type="file" id="file" accept="video/*" hidden>
         <p class="muted" style="margin:12px 0 0">Everything stays on your device.</p>
+        <div id="recent" hidden><p class="muted" style="margin:18px 0 6px;font-weight:600">Continue where you left off</p><div id="recentList"></div></div>
       </div>
     </div>
     <div id="editor" hidden>
@@ -379,6 +392,15 @@ h2{margin:0}.hd{justify-content:space-between;margin-bottom:10px}
     <p class="hint">Drag across the waveform to scrub with sound · drag a word to move it, its dark right edge to lengthen it · tap a word to jump · ← / → step 0.1 s (Shift = 1 s)</p>
   </section>
 </main>
+<dialog id="sessDlg" aria-labelledby="sessTitle">
+  <div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 id="sessTitle">Sessions</h2><button class="btn sm" id="sessClose" aria-label="Close">×</button></div>
+  <p class="muted" style="margin:0 0 10px;font-size:14px">Your work is saved automatically for each video — clip, layout, boxes, caption style and every word. Load the same video again and it comes back. Session files let you keep a backup or move work to another device.</p>
+  <div class="row" style="margin-bottom:12px">
+    <button class="btn sm pri" id="sessSave">Save session file</button>
+    <label class="btn sm" for="sessFile">Open session file</label><input type="file" id="sessFile" accept=".json,application/json" hidden>
+  </div>
+  <div id="sessList"></div>
+</dialog>
 <nav class="mnav" id="mnav" aria-label="Sections">
   <button data-mt="clip" aria-pressed="true"><i>✂</i>Clip</button>
   <button data-mt="time" aria-pressed="false"><i>〰</i>Timeline</button>
@@ -441,6 +463,7 @@ const dz=$('drop');
 dz.addEventListener('drop',e=>load(e.dataTransfer.files[0]));
 v.addEventListener('error',()=>status("This video format can't be played in this browser. Try an MP4 (H.264).",true));
 v.addEventListener('loadedmetadata',()=>{
+  const want=S.want;S.want=null;
   S.vw=v.videoWidth;S.vh=v.videoHeight;S.dur=v.duration;
   $('stage').style.aspectRatio=S.vw+'/'+S.vh;$('stage').style.setProperty('--ar',(S.vw/S.vh).toFixed(4));
   S.a=0;S.b=Math.min(S.dur,MAX);S.crops={};
@@ -450,8 +473,91 @@ v.addEventListener('loadedmetadata',()=>{
   buildBoxes();setView(S.dur,S.dur/2);thumbs();mark();
   S.pps=0;S.noDecode=false;S.po=0;setTimeout(()=>pcm(false).then(ctRender).catch(e=>{console.warn('audio decode',e);ctRender()}),0);
   status(S.dur>MAX?'Long video: drag the yellow clip on the timeline to pick your 60 seconds.':'Ready. Frame your boxes, then auto-caption.');
+  // bring back saved work for this video (or the session the person picked)
+  const se=sessFind(sigOf(S.file))||want;
+  if(se){
+    const prev=snapshot();applySession(se);
+    toast(`Restored your session from ${fmtDate(se.savedAt)} · ${se.words.length} words`+(se.sig!==sigOf(S.file)?' (from a different file)':''),'Start fresh',()=>{applySession(prev,true);toast('Started fresh. Your earlier session is still listed under Sessions.')});
+  }
+  S.lastJ=JSON.stringify(sessData());
 });
 v.addEventListener('seeked',mark);v.addEventListener('loadeddata',mark);
+
+/* ---------- sessions: saved automatically per video, restorable, exportable ---------- */
+const SKEY='shortyclips.sessions';
+const sigOf=f=>f?f.name+'|'+f.size:'';
+const fmtDate=t=>{try{return new Date(t).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}catch(_){return ''}};
+function sessAll(){try{const a=JSON.parse(localStorage.getItem(SKEY)||'[]');return Array.isArray(a)?a:[]}catch(_){return[]}}
+function sessPut(list){try{localStorage.setItem(SKEY,JSON.stringify(list.slice(0,15)));return true}catch(_){return false}}
+function sessFind(sig){return sessAll().find(x=>x.sig===sig)}
+function sessData(){
+  return{sig:sigOf(S.file),name:S.file.name,size:S.file.size,dur:S.dur,a:S.a,b:S.b,crops:S.crops,st:S.st,
+    words:S.words.map(w=>({w:w.w,t:+w.t.toFixed(3),e:+w.e.toFixed(3)})),fmt:$('fmt').value,fps:$('fps').value,model:$('model').value};
+}
+function snapshot(){return JSON.parse(JSON.stringify({...sessData(),savedAt:Date.now()}))}
+function sessSave(){
+  if(!S.ready||!S.file||S.exp)return;
+  const d=sessData(),j=JSON.stringify(d);if(j===S.lastJ)return;S.lastJ=j;
+  const list=sessAll().filter(x=>x.sig!==d.sig);list.unshift({...d,savedAt:Date.now()});
+  $('savedLab').textContent=sessPut(list)?'Saved '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'Couldn’t save (storage full or blocked)';
+  renderRecent();
+}
+setInterval(sessSave,1500);
+window.addEventListener('pagehide',sessSave);document.addEventListener('visibilitychange',()=>{if(document.hidden)sessSave()});
+function applySession(se,quiet){
+  const okR=r=>r&&[r.x,r.y,r.w,r.h].every(Number.isFinite)&&r.w>8&&r.h>8&&r.x>=0&&r.y>=0&&r.x+r.w<=S.vw+1&&r.y+r.h<=S.vh+1;
+  S.crops={};for(const[k,arr]of Object.entries(se.crops||{}))if(Array.isArray(arr)&&arr.every(okR))S.crops[k]=arr.map(r=>({...r}));
+  if(se.st&&typeof se.st==='object'){for(const k of Object.keys(DEF))if(k in se.st)S.st[k]=se.st[k];try{localStorage.setItem('shortsStyle',JSON.stringify(S.st))}catch(_){}}
+  const L=Math.min(MAX,S.dur,Math.max(.5,(+se.b||0)-(+se.a||0)||MAX));S.a=clamp(+se.a||0,0,Math.max(0,S.dur-L));S.b=S.a+L;
+  if(se.fmt)$('fmt').value=se.fmt;if(se.fps)$('fps').value=se.fps;if(se.model&&[...$('model').options].some(o=>o.value===se.model))$('model').value=se.model;
+  S.selW=null;setWords((se.words||[]).filter(w=>w&&w.w&&Number.isFinite(+w.t)&&Number.isFinite(+w.e)).map(w=>({w:String(w.w),t:+w.t,e:+w.e})));
+  syncStyle();renderLays();markFont();markCols();buildBoxes();
+  setView(S.dur>MAX*1.5?Math.max((S.b-S.a)*1.3,10):S.dur,(S.a+S.b)/2);v.currentTime=S.a+.01;mark();
+  if(quiet)S.lastJ='';
+}
+let toastT=0;
+function toast(msg,btn,fn){
+  $('toastMsg').textContent=msg;$('toast').hidden=false;
+  const b=$('toastBtn');b.hidden=!btn;b.textContent=btn||'';b.onclick=()=>{$('toast').hidden=true;fn&&fn()};
+  clearTimeout(toastT);toastT=setTimeout(()=>{$('toast').hidden=true},btn?12000:5000);
+}
+$('toastX').addEventListener('click',()=>{$('toast').hidden=true});
+function sessLine(x){return`${fmtDate(x.savedAt)} · clip ${fmt(x.a)}–${fmt(x.b)} · ${x.words.length} words`}
+function renderRecent(){
+  const list=sessAll().slice(0,3);$('recent').hidden=!list.length;
+  $('recentList').innerHTML=list.map((x,i)=>`<button class="rc" data-i="${i}" type="button"><b>${esc(x.name)}</b><small>${esc(sessLine(x))}</small><span>Continue</span></button>`).join('');
+}
+$('recentList').addEventListener('click',e=>{const b=e.target.closest('.rc');if(!b)return;pickFor(sessAll()[+b.dataset.i])});
+function pickFor(se){S.want=se;toast(`Choose “${se.name}” to continue that session.`);$('file').click()}
+function renderSess(){
+  const list=sessAll();
+  $('sessList').innerHTML=list.length?list.map((x,i)=>`<div class="se"><div><b>${esc(x.name)}</b><small>${esc(sessLine(x))}${S.file&&x.sig===sigOf(S.file)?' · open now':''}</small></div><div class="row"><button class="btn sm" data-a="open" data-i="${i}">Open</button><button class="btn sm" data-a="dl" data-i="${i}" title="Download session file">Save file</button><button class="btn sm" data-a="del" data-i="${i}" aria-label="Delete session">×</button></div></div>`).join(''):'<p class="muted">No saved sessions yet — they appear here as soon as you start editing a video.</p>';
+}
+async function saveJSON(se){
+  const name=(se.name||'session').replace(/\.[^.]+$/,'').replace(/[^\w.-]+/g,'-').slice(0,60)+'.shortyclips.json',data=JSON.stringify({app:'ShortyClips',version:1,...se},null,1);
+  if(dl){try{await dl.save({filename:name,data});toast('Session file saved.')}catch(e){if(!e||e.code!=='declined')toast("Couldn't save the session file here.")}}
+  else{const u=URL.createObjectURL(new Blob([data],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+}
+$('sessBtn').addEventListener('click',()=>{sessSave();renderSess();try{$('sessDlg').showModal()}catch(_){$('sessDlg').setAttribute('open','')}});
+$('sessClose').addEventListener('click',()=>$('sessDlg').close());
+$('sessDlg').addEventListener('click',e=>{if(e.target===$('sessDlg'))$('sessDlg').close()});
+$('sessList').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-a]');if(!b)return;const list=sessAll(),x=list[+b.dataset.i];if(!x)return;
+  if(b.dataset.a==='del'){list.splice(+b.dataset.i,1);sessPut(list);renderSess();renderRecent()}
+  if(b.dataset.a==='dl')saveJSON(x);
+  if(b.dataset.a==='open'){$('sessDlg').close();if(S.file&&x.sig===sigOf(S.file)){applySession(x);toast('Session reloaded.')}else pickFor(x)}
+});
+$('sessSave').addEventListener('click',()=>{if(!S.ready){toast('Load a video first — sessions belong to a video.');return}sessSave();saveJSON({...sessData(),savedAt:Date.now()})});
+$('sessFile').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const se=JSON.parse(await f.text());if(!se||!Array.isArray(se.words)||!se.sig)throw Error('not a ShortyClips session');
+    const list=sessAll().filter(x=>x.sig!==se.sig);list.unshift({...se,savedAt:se.savedAt||Date.now()});sessPut(list);renderSess();renderRecent();
+    if(S.file&&se.sig===sigOf(S.file)){applySession(se);$('sessDlg').close();toast('Session loaded.')}
+    else{$('sessDlg').close();pickFor(se)}
+  }catch(err){toast("That file isn't a ShortyClips session.")}
+});
+renderRecent();
 
 let thTimer=0;
 function thumbs(){clearTimeout(thTimer);thTimer=setTimeout(makeThumbs,180)}
@@ -700,12 +806,31 @@ async function pcm(capture=true){
   })();
   try{return await S.pcmP}finally{S.pcmP=null}
 }
+/* Tap the video's sound. Uses an AudioWorklet (audio thread: never drops samples while the page is busy);
+   falls back to ScriptProcessor where worklets aren't available (e.g. a file opened straight from disk). */
+const TAP_SRC="// ShortyClips audio tap: runs on the browser's audio thread, so no sound is ever dropped\n// even when the page is busy encoding video. Sends 2048-frame stereo blocks to the page.\nclass ShortyTap extends AudioWorkletProcessor{\n  constructor(){super();this.on=false;this.n=0;this.N=2048;this.L=new Float32Array(this.N);this.R=new Float32Array(this.N);this.port.onmessage=e=>{this.on=!!e.data;this.n=0}}\n  process(inputs){\n    const i=inputs[0];\n    if(this.on&&i&&i.length){\n      const l=i[0],r=i[1]||i[0];\n      this.L.set(l,this.n);this.R.set(r,this.n);this.n+=l.length;\n      if(this.n>=this.N){this.port.postMessage({l:this.L,r:this.R},[this.L.buffer,this.R.buffer]);this.L=new Float32Array(this.N);this.R=new Float32Array(this.N);this.n=0}\n    }\n    return true;\n  }\n}\nregisterProcessor('shorty-tap',ShortyTap);\n";
+async function tapAudio(cb){
+  const ac=audio();await ac.resume().catch(()=>{});
+  if(ac.audioWorklet&&!S.tapFail){
+    try{
+      if(!S.tapReady)S.tapReady=ac.audioWorklet.addModule(new URL('lib/tap-worklet.js',location.href).href).catch(()=>ac.audioWorklet.addModule(URL.createObjectURL(new Blob([TAP_SRC],{type:'application/javascript'}))));
+      await S.tapReady;
+      const node=new AudioWorkletNode(ac,'shorty-tap',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:2,channelCountMode:'explicit',channelInterpretation:'speakers'});
+      const g=ac.createGain();g.gain.value=0;
+      S.src.connect(node);node.connect(g).connect(ac.destination);
+      node.port.onmessage=e=>cb(e.data.l,e.data.r);node.port.postMessage(true);
+      return{kind:'worklet',stop(){node.port.postMessage(false);node.port.onmessage=null;try{S.src.disconnect(node)}catch(_){}node.disconnect();g.disconnect()}};
+    }catch(e){console.warn('audio worklet unavailable, using fallback',e);S.tapFail=true;S.tapReady=null}
+  }
+  const sp=ac.createScriptProcessor(4096,2,1);
+  sp.onaudioprocess=e=>{const ib=e.inputBuffer;cb(new Float32Array(ib.getChannelData(0)),new Float32Array(ib.numberOfChannels>1?ib.getChannelData(1):ib.getChannelData(0)))};
+  S.src.connect(sp);sp.connect(ac.destination);
+  return{kind:'sp',stop(){sp.onaudioprocess=null;try{S.src.disconnect(sp)}catch(_){}sp.disconnect()}};
+}
 async function captureClip(a,b){
   const ac=audio();await ac.resume();
   const rate=2,sr=ac.sampleRate,eff=sr/rate,chunks=[];let rec=false;
-  const sp=ac.createScriptProcessor(4096,2,1);
-  sp.onaudioprocess=e=>{if(!rec)return;const ib=e.inputBuffer,L=ib.getChannelData(0),R=ib.numberOfChannels>1?ib.getChannelData(1):L,m=new Float32Array(L.length);for(let i=0;i<m.length;i++)m[i]=(L[i]+R[i])/2;chunks.push({t:v.currentTime,m})};
-  S.src.connect(sp);sp.connect(ac.destination);
+  const tap=await tapAudio((L,R)=>{if(!rec)return;const m=new Float32Array(L.length);for(let i=0;i<m.length;i++)m[i]=(L[i]+R[i])/2;chunks.push({t:v.currentTime,m})});
   const g0=S.spk.gain.value,pr=v.playbackRate,pp=v.preservesPitch;
   S.spk.gain.value=0;S.cap=true;document.body.classList.add('busy');
   const end=Math.min(S.dur,b+.3);
@@ -719,19 +844,20 @@ async function captureClip(a,b){
       if(Math.abs(t-last)<1e-3){if(++still>80)return rej(Error('The video stopped playing while reading its audio'));if(v.paused)v.play().catch(()=>{})}else still=0;
       last=t;setTimeout(chk,100)};chk()});
   }finally{
-    rec=false;v.pause();try{S.src.disconnect(sp)}catch(e){}sp.disconnect();
+    rec=false;v.pause();tap.stop();
     S.spk.gain.value=g0;v.playbackRate=pr;v.preservesPitch=pp;S.cap=false;document.body.classList.remove('busy');v.currentTime=a;
   }
   if(chunks.length<2)throw Error('No audio was captured from this video');
   // place each recorded piece at its real video time, so a hiccup during playback can't shift the rest
+  // each piece's arrival time is never earlier than when it played, so the least-delayed pieces mark the start best
   const offs=[];let o=0;
-  for(const c of chunks.slice(0,24)){o+=c.m.length;offs.push(c.t-o/eff)}
-  offs.sort((x,y)=>x-y);const t0=offs[Math.floor(offs.length/2)]+CAP_BIAS;
+  for(const c of chunks){o+=c.m.length;offs.push(c.t-o/eff)}
+  offs.sort((x,y)=>x-y);const t0=offs[Math.floor(offs.length*.1)]+(tap.kind==='worklet'?CAP_BIAS_W:CAP_BIAS);
   const last=chunks[chunks.length-1],n=Math.max(1,Math.ceil((last.t+CAP_BIAS-t0)*eff)+8192),all=new Float32Array(n);
   let pos=0;
   for(const c of chunks){
     const at=Math.round((c.t+CAP_BIAS-t0)*eff)-c.m.length;
-    if(Math.abs(at-pos)>.12*eff)pos=at;
+    if(tap.kind!=='worklet'&&Math.abs(at-pos)>.12*eff)pos=at; // the old fallback can drop sound: re-anchor; the worklet never drops
     const st=Math.max(0,pos),m=st>pos?c.m.subarray(st-pos):c.m;
     if(st<n)all.set(m.subarray(0,Math.min(m.length,n-st)),st);
     pos+=c.m.length;
@@ -741,7 +867,7 @@ async function captureClip(a,b){
   const r=await oc.startRendering();
   return{data:r.getChannelData(0),po:Math.round(t0*16000)};
 }
-const CAP_BIAS=-.05;
+const CAP_BIAS=-.05,CAP_BIAS_W=-.045;
 
 /* ---------- playback ---------- */
 function togglePlay(){
@@ -1243,17 +1369,20 @@ async function recordWC(fps,vcfg,acfg){
   const ae=new AudioEncoder({output:(c,m)=>muxer.addAudioChunk(c,m),error:e=>{err=err||e.message||String(e);S.exp&&S.exp.finish()}});
   try{ve.configure(vcfg);ae.configure(acfg.cfg)}catch(e){return{fail:e.message||String(e)}}
   // audio: tap the video's sound while it plays
-  const sp=ac.createScriptProcessor(4096,2,2);let rec=false,aT=null;
-  sp.onaudioprocess=e=>{
-    if(!rec||ae.state!=='configured')return;
-    const ib=e.inputBuffer,n=ib.length,L=ib.getChannelData(0),R=ib.numberOfChannels>1?ib.getChannelData(1):L;
-    if(aT===null)aT=v.currentTime-S.a-n/sr+CAP_BIAS;
-    if(aT+n/sr<=0){aT+=n/sr;return}
-    const d=new Float32Array(n*2);d.set(L,0);d.set(R,n);
-    try{const ad=new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:n,numberOfChannels:2,timestamp:Math.max(0,Math.round(aT*1e6)),data:d});ae.encode(ad);ad.close()}catch(x){err=err||x.message}
+  let rec=false,aT=null,cum=0;const offs=[],pend=[];
+  const encA=(L,R)=>{
+    let n=L.length,o=0;
+    if(aT<0){o=Math.min(n,Math.round(-aT*sr));aT+=o/sr;if(o>=n)return} // drop sound from before the clip
+    n-=o;const d=new Float32Array(n*2);d.set(L.subarray(o),0);d.set(R.subarray(o),n);
+    try{const ad=new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:n,numberOfChannels:2,timestamp:Math.round(aT*1e6),data:d});ae.encode(ad);ad.close()}catch(x){err=err||x.message}
     aT+=n/sr;
   };
-  S.src.connect(sp);sp.connect(ac.destination);
+  const startAudio=()=>{const so=[...offs].sort((x,y)=>x-y);aT=so[Math.floor(so.length*.1)]+(tap&&tap.kind==='worklet'?CAP_BIAS_W:CAP_BIAS);for(const [L,R] of pend.splice(0))encA(L,R)};
+  const tap=await tapAudio((L,R)=>{
+    if(!rec||ae.state!=='configured')return;
+    if(aT===null){cum+=L.length;offs.push(v.currentTime-S.a-cum/sr);pend.push([L,R]);if(offs.length>=24)startAudio();return}
+    encA(L,R);
+  });
   // video: one frame per 1/fps of clip time, taken from the preview canvas as it plays
   let nextF=0,fi=0;
   S.wc={frame(){
@@ -1273,7 +1402,8 @@ async function recordWC(fps,vcfg,acfg){
   try{await v.play()}catch(e){err='playback blocked: '+(e.message||e);S.exp.finish()}
   const health=setTimeout(()=>{if(!vChunks&&!cancelled){err=err||'the video encoder produced nothing';S.exp&&S.exp.finish()}},5000);
   await stopped;clearTimeout(health);rec=false;S.wc=null;
-  try{S.src.disconnect(sp)}catch(_){}sp.disconnect();S.exp=null;
+  if(aT===null&&pend.length)startAudio();
+  tap.stop();S.exp=null;
   if(cancelled){try{ve.close();ae.close()}catch(_){}return{cancelled:true}}
   if(err){try{ve.close();ae.close()}catch(_){}return{fail:err}}
   try{await ve.flush();await ae.flush();muxer.finalize()}catch(e){return{fail:e.message||String(e)}}
