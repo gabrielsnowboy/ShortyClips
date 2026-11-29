@@ -278,6 +278,7 @@ h2{margin:0}.hd{justify-content:space-between;margin-bottom:10px}
     <div class="pane stack lock" id="pCap">
       <div class="row">
         <button class="btn pri" id="auto" disabled>Auto-caption clip</button>
+        <select id="model" aria-label="Caption accuracy" title="Accurate: better words and per-word timing. Fast: quicker, rougher."><option value="Xenova/whisper-base">Accurate</option><option value="Xenova/whisper-tiny">Fast</option></select>
       </div>
       <div id="status">Load a video, set your clip, then auto-caption it.</div>
       <details>
@@ -808,6 +809,7 @@ function tick(){
     const t=v.currentTime;
     if(!v.paused&&!S.cap&&t>=S.b-.01){if(S.exp)S.exp.finish();else{v.pause();v.currentTime=S.a}}
     if(!v.paused||S.dirty){draw();S.dirty=false}
+    if(S.wc&&!v.paused)S.wc.frame();
     if(!v.paused&&!S.drag&&(t>S.v1||t<S.v0))setView(S.v1-S.v0,t+(S.v1-S.v0)*.4);
     placePh();
     $('tnow').textContent=fmt(Math.max(0,t-S.a))+' / '+fmt(S.b-S.a);
@@ -900,8 +902,12 @@ $('fitw').addEventListener('click',async()=>{
 });
 
 /* speech engine: bundled with the app when its files are next to it, otherwise from the web */
-async function getASR(){
-  if(S.asr)return S.asr;
+/* speech engine: bundled with the app when its files are next to it, otherwise from the web.
+   Models: Xenova/whisper-base (accurate, gives per-word timings) and Xenova/whisper-tiny (fast). */
+const MODEL_PARTS={'whisper-tiny/onnx/decoder_model_merged_quantized.onnx':3,'whisper-tiny/onnx/encoder_model_quantized.onnx':1,
+  'whisper-base/onnx/decoder_model_merged_quantized.onnx':4,'whisper-base/onnx/encoder_model_quantized.onnx':2};
+async function getEngine(){
+  if(S.T)return S.T;
   const base=new URL('.',location.href).href;
   let local=false;
   try{local=(await fetch(base+'models/Xenova/whisper-tiny/config.json')).ok}catch(e){}
@@ -913,19 +919,22 @@ async function getASR(){
     E.allowRemoteModels=false;E.allowLocalModels=true;E.localModelPath=base+'models/';E.backends.onnx.wasm.wasmPaths=base+'lib/';
     // big engine files are stored in parts (hosting limit) and joined here
     const b64=t=>{if(Uint8Array.fromBase64)return Uint8Array.fromBase64(t.trim());const b=atob(t.trim()),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u};
-    const join=async(u,n)=>new Blob(await Promise.all([...Array(n)].map((_,i)=>fetch(u+'.part'+i+'.b64.txt').then(r=>{if(!r.ok)throw Error('Missing speech engine file');return r.text()}).then(b64))));
-    const SPLIT={'decoder_model_merged_quantized.onnx':3,'encoder_model_quantized.onnx':1};
+    const join=async(u,n,lab)=>{let done=0;return new Blob(await Promise.all([...Array(n)].map((_,i)=>fetch(u+'.part'+i+'.b64.txt').then(r=>{if(!r.ok)throw Error('Missing speech engine file');return r.text()}).then(t=>{const b=b64(t);done++;if(lab)status(`${lab}… ${Math.round(done/n*100)}%`);return b}))))};
     E.useBrowserCache=false;E.useCustomCache=true;
-    E.customCache={async match(k){const key=String(k&&k.url||k);for(const[f,n]of Object.entries(SPLIT))if(key.endsWith(f)){status('Loading speech model…');return new Response(await join(key,n))}return undefined},async put(){}};
+    E.customCache={async match(k){const key=String(k&&k.url||k);for(const[f,n]of Object.entries(MODEL_PARTS))if(key.endsWith(f))return new Response(await join(key,n,'Loading speech model'));return undefined},async put(){}};
     status('Loading speech engine…');
     E.backends.onnx.wasm.wasmBinary=await (await join(base+'lib/ort-wasm-simd-threaded.jsep.wasm',2)).arrayBuffer();
   }
   else E.allowLocalModels=false;
-  let shown=0;
-  S.asr=await T.pipeline('automatic-speech-recognition','Xenova/whisper-tiny',{dtype:'q8',progress_callback:p=>{
-    if(p.status==='progress'&&/onnx$/.test(p.file||'')){const v=Math.round(p.progress);if(v!==shown){shown=v;status(`Loading speech model… ${v}%`)}}
+  return S.T=T;
+}
+async function getASR(model){
+  S.asr=S.asr||{};
+  if(S.asr[model])return S.asr[model];
+  const T=await getEngine();let shown=-1;
+  return S.asr[model]=await T.pipeline('automatic-speech-recognition',model,{dtype:'q8',progress_callback:p=>{
+    if(p.status==='progress'&&/onnx$/.test(p.file||'')){const v=Math.round(p.progress);if(v!==shown){shown=v;status(`Downloading speech model… ${v}%`)}}
   }});
-  return S.asr;
 }
 const SR=16000;
 function rmsOf(s0,s1){const fr=320,n=Math.max(1,Math.floor((s1-s0)/fr)),r=new Float32Array(n);for(let i=0;i<n;i++){let q=0;const o=s0+i*fr;for(let j=0;j<fr;j++){const x=smpB(o+j);q+=x*x}r[i]=Math.sqrt(q/fr)}return r}
@@ -955,27 +964,55 @@ function windowsOf(s0,s1){
   return out.map(([x,y])=>[s0+x*320,s0+y*320]);
 }
 const cleanText=t=>t.replace(/\[[^\]]*\]|\([^)]*\)|[*♪]/g,' ').replace(/\s+/g,' ').trim();
+/* find where people talk in samples c0..c1: voice-band energy above the clip's noise floor,
+   short gaps bridged, long stretches split at their quietest moment */
+function speechSegs(c0,c1){
+  const r=rmsOf(c0,c1),n=r.length,so=[...r].sort((x,y)=>x-y),lo=so[Math.floor(n*.1)]||0,hi=so[Math.floor(n*.95)]||0;
+  const thr=Math.max(lo*3,Math.sqrt(lo*hi)*.5,1e-4);
+  let out=[],st=-1;
+  for(let i=0;i<=n;i++){if(i<n&&r[i]>thr){if(st<0)st=i}else if(st>=0){out.push([st,i]);st=-1}}
+  out=out.reduce((o,x)=>{const l=o[o.length-1];if(l&&x[0]-l[1]<25)l[1]=x[1];else o.push(x);return o},[]).filter(x=>x[1]-x[0]>=10);
+  const res=[];
+  for(let [a,b] of out){while(b-a>600){let best=a+300,bv=Infinity;for(let i=a+200;i<a+600;i++)if(r[i]<bv){bv=r[i];best=i}res.push([a,best]);a=best}res.push([a,b])}
+  return res.map(([a,b])=>[c0+a*320,c0+b*320]);
+}
+const NOISE=/^[\[\(*♪].*|.*[\]\)*♪]$/;
 $('auto').addEventListener('click',async()=>{
   if(!S.ready)return;const btn=$('auto');btn.disabled=true;
+  const model=$('model').value,accurate=model.includes('base');
   try{
     status('Loading the speech engine…');
-    const asr=await getASR();
+    const asr=await getASR(model);
     status('Reading the audio…');await pcm();ctRender();
-    const c0=Math.floor(S.a*SR),c1=Math.floor(S.b*SR),wins=windowsOf(c0,c1),out=[];
-    for(let i=0;i<wins.length;i++){
-      status(`Listening to your clip… part ${i+1} of ${wins.length}`);
-      await new Promise(r=>setTimeout(r,30));
-      const [w0,w1]=wins[i],seg=pSlice(w0,w1);
+    const c0=Math.floor(S.a*SR),c1=Math.floor(S.b*SR),segs=speechSegs(c0,c1),out=[];
+    for(let i=0;i<segs.length;i++){
+      status(`Listening… part ${i+1} of ${segs.length}`);
+      await new Promise(r=>setTimeout(r,20));
+      const pad=.3*SR,w0=Math.max(c0,segs[i][0]-pad),w1=Math.min(c1,segs[i][1]+pad),seg=pSlice(w0,w1);
       let pk=0;for(let j=0;j<seg.length;j++){const x=Math.abs(seg[j]);if(x>pk)pk=x}
       if(pk>0&&pk<.9){const g=.9/pk;for(let j=0;j<seg.length;j++)seg[j]*=g}
-      const r=await asr(seg,{language:'english',task:'transcribe',return_timestamps:true,no_repeat_ngram_size:3});
-      const words=cleanText(r.text||'').split(' ').filter(Boolean);
-      if(words.length&&words.length<=(w1-w0)/SR*6+4)out.push(...alignWords(words,w0,w1)); // skip runaway repetition
+      const len=(w1-w0)/SR;
+      if(accurate){
+        // the Base model reports when each word is spoken
+        const r=await asr(seg,{language:'english',task:'transcribe',return_timestamps:'word',no_repeat_ngram_size:3});
+        const ch=(r.chunks||[]).filter(c=>c.text.trim()&&!NOISE.test(c.text.trim()));
+        if(ch.length>len*6+4)continue; // runaway repetition
+        for(const c of ch){
+          let t=w0/SR+(c.timestamp[0]??0),e=w0/SR+(c.timestamp[1]??(c.timestamp[0]??0)+.3);
+          const w=cleanText(c.text);if(!w)continue;
+          if(e-t>1)t=e-Math.min(e-t,.25+.07*w.length); // a word that swallowed a pause starts just before it ends
+          out.push({w,t,e});
+        }
+      }else{
+        const r=await asr(seg,{language:'english',task:'transcribe',no_repeat_ngram_size:3});
+        const words=cleanText(r.text||'').split(' ').filter(Boolean);
+        if(words.length&&words.length<=len*6+4)out.push(...alignWords(words,w0,w1));
+      }
     }
     setWords(S.words.filter(w=>w.t<S.a||w.t>=S.b).concat(out.filter(w=>w.t<S.b)));
     status(out.length?`Done: ${out.length} words. Scrub the clip timeline to check them; fix typos in the list.`:'No speech found in this clip.');
   }catch(err){
-    console.error(err);S.asr=null;
+    console.error(err);if(S.asr)delete S.asr[model];
     status("Auto-captions couldn't start the speech engine here ("+String(err&&err.message||err).slice(0,80)+"). You can still paste the words below and tap “Time words to the voice”.",true);
   }finally{btn.disabled=false}
 });
@@ -1139,6 +1176,81 @@ document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',
 }));
 
 /* ---------- export ---------- */
+/* ---- MP4 via WebCodecs: H.264 video + AAC (or Opus) audio, muxed in the page. Settings are checked
+   against this device's encoders first, so it avoids configurations the device can't handle. ---- */
+function loadMuxer(){
+  if(window.Mp4Muxer)return Promise.resolve();
+  const tryLoad=src=>new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)});
+  return tryLoad(new URL('lib/mp4-muxer.js',location.href).href).catch(()=>tryLoad('https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js'));
+}
+async function h264Configs(fps){
+  const out=[];if(!window.VideoEncoder)return out;
+  const codecs=['avc1.640034','avc1.640033','avc1.64002a','avc1.4d0034','avc1.4d002a','avc1.42e034','avc1.42e02a'];
+  for(const hw of ['prefer-software','prefer-hardware','no-preference']){
+    for(const codec of codecs){
+      const cfg={codec,width:1080,height:1920,framerate:fps,bitrate:fps>30?16e6:12e6,bitrateMode:'variable',avc:{format:'avc'},hardwareAcceleration:hw};
+      try{const r=await VideoEncoder.isConfigSupported(cfg);if(r.supported){out.push(r.config);break}}catch(_){}
+    }
+  }
+  return out;
+}
+async function audioConfig(sr){
+  if(!window.AudioEncoder)return null;
+  for(const [codec,m] of [['mp4a.40.2','aac'],['opus','opus']]){
+    const cfg={codec,sampleRate:sr,numberOfChannels:2,bitrate:192000};
+    try{const r=await AudioEncoder.isConfigSupported(cfg);if(r.supported)return{cfg:r.config,m}}catch(_){}
+  }
+  return null;
+}
+async function recordWC(fps,vcfg,acfg){
+  const ac=audio();await ac.resume().catch(()=>{});
+  const sr=ac.sampleRate,{Muxer,ArrayBufferTarget}=window.Mp4Muxer,target=new ArrayBufferTarget();
+  const muxer=new Muxer({target,video:{codec:'avc',width:1080,height:1920,frameRate:fps},audio:{codec:acfg.m,sampleRate:sr,numberOfChannels:2},fastStart:'in-memory',firstTimestampBehavior:'offset'});
+  let err=null,cancelled=false,vChunks=0,stopRes;
+  const stopped=new Promise(r=>stopRes=r);
+  const ve=new VideoEncoder({output:(c,m)=>{vChunks++;muxer.addVideoChunk(c,m)},error:e=>{err=err||e.message||String(e);S.exp&&S.exp.finish()}});
+  const ae=new AudioEncoder({output:(c,m)=>muxer.addAudioChunk(c,m),error:e=>{err=err||e.message||String(e);S.exp&&S.exp.finish()}});
+  try{ve.configure(vcfg);ae.configure(acfg.cfg)}catch(e){return{fail:e.message||String(e)}}
+  // audio: tap the video's sound while it plays
+  const sp=ac.createScriptProcessor(4096,2,2);let rec=false,aT=null;
+  sp.onaudioprocess=e=>{
+    if(!rec||ae.state!=='configured')return;
+    const ib=e.inputBuffer,n=ib.length,L=ib.getChannelData(0),R=ib.numberOfChannels>1?ib.getChannelData(1):L;
+    if(aT===null)aT=v.currentTime-S.a-n/sr+CAP_BIAS;
+    if(aT+n/sr<=0){aT+=n/sr;return}
+    const d=new Float32Array(n*2);d.set(L,0);d.set(R,n);
+    try{const ad=new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:n,numberOfChannels:2,timestamp:Math.max(0,Math.round(aT*1e6)),data:d});ae.encode(ad);ad.close()}catch(x){err=err||x.message}
+    aT+=n/sr;
+  };
+  S.src.connect(sp);sp.connect(ac.destination);
+  // video: one frame per 1/fps of clip time, taken from the preview canvas as it plays
+  let nextF=0,fi=0;
+  S.wc={frame(){
+    if(ve.state!=='configured')return;
+    const mt=v.currentTime-S.a;
+    if(mt-nextF>5/fps)nextF=Math.floor(mt*fps)/fps; // fell behind: skip ahead rather than pile up
+    while(nextF<=mt+1e-4){
+      if(ve.encodeQueueSize>fps){nextF+=1/fps;continue} // encoder busy: drop this frame
+      const f=new VideoFrame(cv,{timestamp:Math.round(nextF*1e6),duration:Math.round(1e6/fps)});
+      ve.encode(f,{keyFrame:fi%(fps*2)===0});f.close();fi++;nextF+=1/fps;
+    }
+  }};
+  v.pause();v.playbackRate=1;v.currentTime=S.a;await once(v,'seeked');draw();
+  S.exp={finish(){if(stopRes){v.pause();const r=stopRes;stopRes=null;r()}}};
+  $('cancel').onclick=()=>{cancelled=true;S.exp.finish()};
+  rec=true;
+  try{await v.play()}catch(e){err='playback blocked: '+(e.message||e);S.exp.finish()}
+  const health=setTimeout(()=>{if(!vChunks&&!cancelled){err=err||'the video encoder produced nothing';S.exp&&S.exp.finish()}},5000);
+  await stopped;clearTimeout(health);rec=false;S.wc=null;
+  try{S.src.disconnect(sp)}catch(_){}sp.disconnect();S.exp=null;
+  if(cancelled){try{ve.close();ae.close()}catch(_){}return{cancelled:true}}
+  if(err){try{ve.close();ae.close()}catch(_){}return{fail:err}}
+  try{await ve.flush();await ae.flush();muxer.finalize()}catch(e){return{fail:e.message||String(e)}}
+  ve.close();ae.close();
+  const blob=new Blob([target.buffer],{type:'video/mp4'});
+  if(!vChunks||blob.size<20000)return{fail:'empty file'};
+  return{blob};
+}
 function mimes(){
   const c=['video/mp4;codecs=avc1.4d002a,mp4a.40.2','video/mp4;codecs=avc1.64002a,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
   return window.MediaRecorder?c.filter(m=>MediaRecorder.isTypeSupported(m)):[];
@@ -1171,21 +1283,33 @@ async function recordOnce(mime,fps){
 }
 $('exp').addEventListener('click',async()=>{
   if(!S.ready||S.exp)return;
-  const pref=$('fmt').value,all=mimes(),list=pref==='webm'?all.filter(m=>m.includes('webm')).concat(all.filter(m=>m.includes('mp4'))):all;if(!list.length){$('expMsg').textContent="This browser can't record video. Try Chrome, Edge or Safari.";return}
+  const pref=$('fmt').value,all=mimes();
   audio();await S.ac.resume().catch(()=>{});
   await document.fonts.load(`${S.st.font==='Montserrat'?'900 ':''}80px "${S.st.font}"`).catch(()=>{});
   const fps=+$('fps').value;
+  // attempts in order: MP4 through WebCodecs (checked against this device), then the browser's recorder
+  const attempts=[];
+  if(pref==='mp4'&&window.VideoEncoder&&window.AudioEncoder){
+    try{
+      await loadMuxer();
+      const acfg=await audioConfig(S.ac.sampleRate);
+      if(acfg)for(const vc of await h264Configs(fps))attempts.push({kind:'wc',label:'MP4',vc,acfg});
+    }catch(e){console.warn('MP4 encoder unavailable',e)}
+  }
+  const mr=m=>({kind:'mr',label:m.includes('mp4')?'MP4':'WebM',m});
+  const mp4s=all.filter(m=>m.includes('mp4')),webms=all.filter(m=>m.includes('webm'));
+  if(pref==='mp4'){if(mp4s[0])attempts.push(mr(mp4s[0]));if(webms[0])attempts.push(mr(webms[0]))}
+  else{if(webms[0])attempts.push(mr(webms[0]));if(!attempts.length&&mp4s[0])attempts.push(mr(mp4s[0]))}
+  if(!attempts.length){$('expMsg').textContent="This browser can't record video. Try Chrome, Edge or Safari.";return}
   document.body.classList.add('busy');$('exp').disabled=true;$('cancel').hidden=false;$('prog').hidden=false;$('prog').value=0;$('resWrap').hidden=true;
-  let out=null,lastErr='',tried=0;
-  // try each container family once (MP4 first, then WebM)
-  const tryList=[list.find(m=>m.includes(pref)),list.find(m=>!m.includes(pref))].filter(Boolean);
-  for(const m of tryList){
-    $('expMsg').textContent=tried?`${pref.toUpperCase()} didn't work on this device (${lastErr}). Recording again as ${m.includes('mp4')?'MP4':'WebM'}…`:'Recording your short… keep this tab in front.';
-    tried++;
-    const r=await recordOnce(m,fps);
+  let out=null,lastErr='';
+  for(let k=0;k<attempts.length;k++){
+    const at=attempts[k];
+    $('expMsg').textContent=k?`That didn't work on this device (${lastErr}). Trying again as ${at.label}…`:'Recording your short… keep this tab in front.';
+    const r=at.kind==='wc'?await recordWC(fps,at.vc,at.acfg):await recordOnce(at.m,fps);
     if(r.cancelled){out={cancelled:true};break}
-    if(r.blob){out={blob:r.blob,mime:m};break}
-    lastErr=r.fail;console.warn('export attempt failed',m,r.fail);
+    if(r.blob){out={blob:r.blob,mime:at.kind==='wc'?'video/mp4':at.m};break}
+    lastErr=r.fail;console.warn('export attempt failed',at,r.fail);
   }
   document.body.classList.remove('busy');$('exp').disabled=false;$('cancel').hidden=true;$('prog').hidden=true;
   v.currentTime=S.a;v.playbackRate=+$('speed').value;
