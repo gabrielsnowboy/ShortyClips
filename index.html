@@ -122,6 +122,11 @@ details summary{cursor:pointer;font-weight:600;min-height:36px;display:flex;alig
 #fontBtns{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:2px}
 .fb{min-height:52px;border-radius:10px;border:2px solid var(--line);background:var(--field);color:var(--ink);cursor:pointer;font-size:21px;line-height:1.1;padding:6px 8px}
 .fb small{display:block;font:500 12px Outfit,sans-serif;color:var(--mute);margin-top:3px}
+.cpb{min-height:56px;border-radius:10px;border:2px solid var(--line);background:#1b1b20;cursor:pointer;padding:6px 4px;display:grid;gap:2px;justify-items:center;font:700 18px/1 'Luckiest Guy',Impact,sans-serif;letter-spacing:.02em}
+.cpb span{-webkit-text-stroke:3px #000;paint-order:stroke fill;text-shadow:0 2px 3px rgba(0,0,0,.6)}
+.cpb small{font:500 11.5px Outfit,sans-serif;color:#c9c9d1;letter-spacing:0}
+.cpb[aria-pressed=true]{border-color:var(--pink);box-shadow:0 0 0 2px color-mix(in srgb,var(--pink) 35%,transparent)}
+#colBtns{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:2px}
 .fb[aria-pressed=true]{border-color:var(--pink);background:color-mix(in srgb,var(--pink) 12%,var(--field))}
 .ctl{grid-column:1/-1;display:grid;gap:10px}
 .ctbar{gap:6px}.ctbar .btn{padding:0 10px}
@@ -315,6 +320,7 @@ h2{margin:0}.hd{justify-content:space-between;margin-bottom:10px}
 
     <div class="pane stack lock" id="pSty" hidden>
       <canvas id="capPrev" width="1080" height="440" aria-label="Live caption preview"></canvas>
+      <div class="fld">Colour presets <span style="font-size:12px">· text + highlight (current word, or key words when showing 1 at a time)</span><div id="colBtns"></div></div>
       <div class="fld">Caption font<div id="fontBtns"></div></div>
       <div class="grid2">
         <label class="fld" hidden>Caption font
@@ -798,7 +804,7 @@ function caption(t,ctx=window.__mainCtx,gs=S.gs,cy=S.st.y){
       ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowOffsetY=size*.07;ctx.shadowBlur=size*.12;
       ctx.lineWidth=size*.2;ctx.strokeStyle='#000';ctx.strokeText(w.s,x,y);
       ctx.shadowColor='transparent';
-      ctx.fillStyle=(g.ws.length>1&&w.x===act)?st.hl:st.color;ctx.fillText(w.s,x,y);
+      ctx.fillStyle=(g.ws.length>1?w.x===act:(w.x.w.replace(/[^\p{L}\p{N}]/gu,'').length>=6||/[!?]$/.test(w.x.w)))?st.hl:st.color;ctx.fillText(w.s,x,y);
       x+=w.m+sp;
     }
   });
@@ -842,6 +848,18 @@ function renderWords(){
   if(S.selW&&S.words.indexOf(S.selW)<0)S.selW=null;
   selectWord(S.selW);
 }
+/* typing a word updates the caption and its timeline block straight away */
+$('wl').addEventListener('input',e=>{
+  if(e.target.dataset.k!=='w')return;const r=e.target.closest('.wr');if(!r)return;
+  const i=+r.dataset.i,w=S.words[i],val=e.target.value.trim();if(!w||!val)return;
+  w.w=val;regroup();
+  const chip=$('ctWords').querySelector(`.cw[data-i="${i}"]`);if(chip){chip.textContent=val;chip.title=val+' · '+fmtR(w.t-S.a)}
+  if(S.selW===w)selectWord(w);
+});
+/* Enter saves the box you're typing in (Escape too) */
+$('wl').addEventListener('keydown',e=>{
+  if((e.key==='Enter'||e.key==='Escape')&&e.target.tagName==='INPUT'){e.preventDefault();e.target.blur()}
+});
 $('wl').addEventListener('change',e=>{
   const r=e.target.closest('.wr');if(!r)return;const w=S.words[+r.dataset.i];
   if(e.target.dataset.k==='w'){const s=e.target.value.trim();if(s){w.w=s;regroup()}else{S.words.splice(+r.dataset.i,1);setWords(S.words)}}
@@ -856,7 +874,7 @@ $('wl').addEventListener('click',e=>{
   if(b.dataset.k==='setE'){w.e=Math.max(w.t+.05,v.currentTime);setWords(S.words)}
 });
 $('add').addEventListener('click',()=>{
-  const t=v.currentTime,nw={w:'WORD',t,e:t+.4};S.words.push(nw);setWords(S.words);selectWord(nw);
+  const t=v.currentTime,nw={w:'WORD',t,e:t+.2};S.words.push(nw);setWords(S.words);selectWord(nw);
   const i=S.words.indexOf(nw);const inp=$('wl').children[i]?.querySelector('[data-k=w]');if(inp){inp.focus();inp.select();inp.scrollIntoView({block:'nearest'})}
 });
 /* selection: nudge only the selected word */
@@ -1121,12 +1139,25 @@ syncStyle();
 /* font buttons + live caption preview */
 const FONTS=[...$('font').options].map(o=>({v:o.value,n:o.textContent}));
 $('fontBtns').innerHTML=FONTS.map(f=>`<button class="fb" data-f="${esc(f.v)}" style="font-family:'${esc(f.v)}',Impact,sans-serif;${f.v==='Montserrat'?'font-weight:900':''}">Aa Bb<small>${esc(f.n)}</small></button>`).join('');
+/* popular caption colour combinations: [name, text colour, current-word colour] */
+const COLS=[['Classic','#ffffff','#ffcc00'],['Hype','#ffde00','#ffffff'],['Lime','#ffffff','#39ff14'],['Green screen','#ffffff','#00d26a'],['Hot pink','#ffffff','#ff3d7f'],['Cyan','#ffffff','#22d3ee'],['Fire','#ffcc00','#ff4d00'],['Red alert','#ffffff','#ff2d2d'],['Purple','#ffffff','#a855f7'],['Sky','#ffffff','#38bdf8'],['Gold','#fff3c4','#f59e0b'],['Mono','#ffffff','#ffffff']];
+$('colBtns').innerHTML=COLS.map(([n,c,h],i)=>`<button class="cpb" data-i="${i}" title="${n}: text ${c}, current word ${h}"><span><span style="color:${h}">WOW</span> <span style="color:${c}">OK</span></span><small>${n}</small></button>`).join('');
+function markCols(){document.querySelectorAll('.cpb').forEach(b=>{const[,c,h]=COLS[+b.dataset.i];b.setAttribute('aria-pressed',c.toLowerCase()===String(S.st.color).toLowerCase()&&h.toLowerCase()===String(S.st.hl).toLowerCase())})}
+$('colBtns').addEventListener('click',e=>{
+  const b=e.target.closest('.cpb');if(!b)return;const[,c,h]=COLS[+b.dataset.i];
+  S.st.color=c;S.st.hl=h;$('color').value=c;$('hl').value=h;
+  try{localStorage.setItem('shortsStyle',JSON.stringify(S.st))}catch(_){}
+  markCols();mark();
+});
+['color','hl'].forEach(id=>$(id).addEventListener('input',markCols));
+$('reset').addEventListener('click',markCols);
+markCols();
 function markFont(){document.querySelectorAll('.fb').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===S.st.font))}
 $('fontBtns').addEventListener('click',e=>{const b=e.target.closest('.fb');if(!b)return;$('font').value=b.dataset.f;$('font').dispatchEvent(new Event('input'));markFont()});
 markFont();
 $('reset').addEventListener('click',markFont);
 FONTS.forEach(f=>document.fonts.load(`${f.v==='Montserrat'?'900 ':''}80px "${f.v}"`).catch(()=>{}));
-const PW=['This','is','how','your','captions','will','look'],pc=$('capPrev'),pctx=pc.getContext('2d');
+const PW=['This','is','how','your','captions','will','look!'],pc=$('capPrev'),pctx=pc.getContext('2d');
 function prevFrame(now){
   if(!$('pSty').hidden){
     const per=.42,L=PW.length*per+.9,t=(now/1000)%L,n=S.st.n;
