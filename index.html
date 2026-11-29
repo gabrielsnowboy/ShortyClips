@@ -107,6 +107,11 @@ progress{width:100%;height:10px;accent-color:var(--pink)}
 #res{width:100%;max-height:420px;background:#000;border-radius:10px}
 details summary{cursor:pointer;font-weight:600;min-height:36px;display:flex;align-items:center}
 .busy .lock{pointer-events:none;opacity:.5}
+ #capPrev{width:100%;height:auto;aspect-ratio:1080/440;border-radius:12px;display:block;background:#111}
+#fontBtns{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:2px}
+.fb{min-height:52px;border-radius:10px;border:2px solid var(--line);background:var(--field);color:var(--ink);cursor:pointer;font-size:21px;line-height:1.1;padding:6px 8px}
+.fb small{display:block;font:500 12px Outfit,sans-serif;color:var(--mute);margin-top:3px}
+.fb[aria-pressed=true]{border-color:var(--pink);background:color-mix(in srgb,var(--pink) 12%,var(--field))}
 .ctl{grid-column:1/-1;display:grid;gap:10px}
 .ctbar{gap:6px}.ctbar .btn{padding:0 10px}
 .ctbar select{min-height:36px;padding:4px 8px}
@@ -230,8 +235,10 @@ details summary{cursor:pointer;font-weight:600;min-height:36px;display:flex;alig
     </div>
 
     <div class="pane stack lock" id="pSty" hidden>
+      <canvas id="capPrev" width="1080" height="440" aria-label="Live caption preview"></canvas>
+      <div class="fld">Caption font<div id="fontBtns"></div></div>
       <div class="grid2">
-        <label class="fld">Caption font
+        <label class="fld" hidden>Caption font
           <select id="font">
             <option>Luckiest Guy</option><option>Titan One</option><option>Anton</option><option>Bangers</option><option>Bebas Neue</option><option value="Montserrat">Montserrat Black</option>
           </select></label>
@@ -310,7 +317,7 @@ const LAYOUTS=[
 const DEF={font:'Luckiest Guy',n:1,size:82,y:1390,color:'#ffffff',hl:'#ffcc00',upper:true,pop:true,lay:'stack'};
 const curLay=()=>LAYOUTS.find(l=>l.id===S.st.lay)||LAYOUTS[0];
 const $=id=>document.getElementById(id);
-const v=$('src'),cv=$('out'),ctx=cv.getContext('2d');
+const v=$('src'),cv=$('out'),ctx=cv.getContext('2d');window.__mainCtx=ctx;
 const bg=document.createElement('canvas');bg.width=72;bg.height=128;const bctx=bg.getContext('2d');
 const S={thTok:0,v0:0,v1:1,ready:false,dur:0,vw:0,vh:0,a:0,b:0,crops:{},words:[],gs:[],dirty:true,st:{...DEF},token:0,act:-1};
 try{Object.assign(S.st,JSON.parse(localStorage.getItem('shortsStyle')||'{}'))}catch(e){}
@@ -348,7 +355,7 @@ v.addEventListener('loadedmetadata',()=>{
   ['play','auto','fit','add','exp','ctPlay'].forEach(id=>$(id).disabled=false);
   S.v0=0;S.v1=S.dur;
   buildBoxes();setView(S.dur,S.dur/2);thumbs();mark();
-  S.pps=0;pcm().then(ctRender).catch(e=>console.warn('audio decode',e));
+  S.pps=0;S.noDecode=false;S.po=0;if(file.size<BIG)pcm().then(ctRender).catch(e=>{console.warn('audio decode',e);ctRender()});
   status(S.dur>MAX?'Long video: drag the yellow clip on the timeline to pick your 60 seconds.':'Ready. Frame your boxes, then auto-caption.');
 });
 v.addEventListener('seeked',mark);v.addEventListener('loadeddata',mark);
@@ -553,27 +560,71 @@ new ResizeObserver(()=>{if(S.ready){placeTrim();thumbs()}}).observe(tr);
 function audio(){
   if(!S.ac){
     S.ac=new (window.AudioContext||window.webkitAudioContext)();
-    const src=S.ac.createMediaElementSource(v);
-    src.connect(S.ac.destination);
+    const src=S.src=S.ac.createMediaElementSource(v);
+    S.spk=S.ac.createGain();src.connect(S.spk).connect(S.ac.destination);
     S.dest=S.ac.createMediaStreamDestination();src.connect(S.dest);
   }
   if(S.ac.state!=='running')S.ac.resume().catch(()=>{});
   return S.ac;
 }
+/* Audio for captions/waveform. Small files: decode the whole file once.
+   Big files (or when the browser refuses to load the whole file): play just the clip silently at 2× and record its sound. */
+const BIG=300*1048576;
+const covers=(a,b)=>S.pcm&&S.po<=Math.floor(a*16000)+8&&S.po+S.pcm.length>=Math.floor(b*16000)-800;
+const smp=i=>S.pcm[i-S.po]||0;
+const pSlice=(x,y)=>S.pcm.slice(Math.max(0,x-S.po),Math.max(0,y-S.po));
 async function pcm(){
-  if(S.pcm)return S.pcm;
+  if(covers(S.a,S.b))return S.pcm;
   if(S.pcmP)return S.pcmP;
   const f=S.file;S.pcmP=(async()=>{
-  const buf=await f.arrayBuffer();
-  const oc=new OfflineAudioContext(1,16000,16000);
-  const ab=await oc.decodeAudioData(buf);
-  const n=ab.length,out=new Float32Array(n);
-  for(let c=0;c<ab.numberOfChannels;c++){const d=ab.getChannelData(c);for(let i=0;i<n;i++)out[i]+=d[i]/ab.numberOfChannels}
-  if(f===S.file)S.pcm=out;return out;
+    let out=null,po=0;
+    if(f.size<BIG&&!S.noDecode){
+      try{
+        const buf=await f.arrayBuffer();
+        const oc=new OfflineAudioContext(1,16000,16000);
+        const ab=await oc.decodeAudioData(buf);
+        const n=ab.length;out=new Float32Array(n);
+        for(let c=0;c<ab.numberOfChannels;c++){const d=ab.getChannelData(c);for(let i=0;i<n;i++)out[i]+=d[i]/ab.numberOfChannels}
+      }catch(e){console.warn('whole-file decode failed, recording clip audio instead',e);S.noDecode=true;out=null}
+    }
+    if(!out){const r=await captureClip(S.a,S.b);out=r.data;po=r.po}
+    if(f===S.file){S.pcm=out;S.po=po}
+    return out;
   })();
   try{return await S.pcmP}finally{S.pcmP=null}
 }
-const clipPcm=()=>S.pcm.slice(Math.floor(S.a*16000),Math.floor(S.b*16000));
+async function captureClip(a,b){
+  const ac=audio();await ac.resume();
+  const rate=2,sr=ac.sampleRate,eff=sr/rate,chunks=[];let rec=false;
+  const sp=ac.createScriptProcessor(4096,2,1);
+  sp.onaudioprocess=e=>{if(!rec)return;const ib=e.inputBuffer,L=ib.getChannelData(0),R=ib.numberOfChannels>1?ib.getChannelData(1):L,m=new Float32Array(L.length);for(let i=0;i<m.length;i++)m[i]=(L[i]+R[i])/2;chunks.push({t:v.currentTime,m})};
+  S.src.connect(sp);sp.connect(ac.destination);
+  const g0=S.spk.gain.value,pr=v.playbackRate,pp=v.preservesPitch;
+  S.spk.gain.value=0;S.cap=true;document.body.classList.add('busy');
+  const end=Math.min(S.dur,b+.3);
+  try{
+    v.pause();v.preservesPitch=false;v.playbackRate=rate;
+    v.currentTime=Math.max(0,a-.3);await once(v,'seeked');
+    rec=true;await v.play();
+    await new Promise((res,rej)=>{let last=-1,still=0;const chk=()=>{
+      const t=v.currentTime;status(`Reading the clip's audio… ${Math.round(clamp((t-a)/(b-a),0,1)*100)}% (plays silently, about ${Math.ceil((b-a)/rate)} s)`);
+      if(t>=end-.02||v.ended)return res();
+      if(Math.abs(t-last)<1e-3){if(++still>80)return rej(Error('The video stopped playing while reading its audio'));if(v.paused)v.play().catch(()=>{})}else still=0;
+      last=t;setTimeout(chk,100)};chk()});
+  }finally{
+    rec=false;v.pause();try{S.src.disconnect(sp)}catch(e){}sp.disconnect();
+    S.spk.gain.value=g0;v.playbackRate=pr;v.preservesPitch=pp;S.cap=false;document.body.classList.remove('busy');v.currentTime=a;
+  }
+  if(chunks.length<2)throw Error('No audio was captured from this video');
+  const n=chunks.reduce((q,c)=>q+c.m.length,0),all=new Float32Array(n),offs=[];let o=0;
+  for(const c of chunks){all.set(c.m,o);o+=c.m.length;offs.push(c.t-o/eff)}
+  offs.sort((x,y)=>x-y);const t0=offs[Math.floor(offs.length/2)]+CAP_BIAS;
+  const oc=new OfflineAudioContext(1,Math.ceil(n*16000/eff),16000),bf=oc.createBuffer(1,n,eff);bf.copyToChannel(all,0);
+  const src=oc.createBufferSource();src.buffer=bf;src.connect(oc.destination);src.start();
+  const r=await oc.startRendering();
+  return{data:r.getChannelData(0),po:Math.round(t0*16000)};
+}
+const CAP_BIAS=-.05;
 
 /* ---------- playback ---------- */
 function togglePlay(){
@@ -614,8 +665,8 @@ function regroup(){
   gs.forEach((g,i)=>{const last=g.ws[g.ws.length-1],nx=gs[i+1];let end=Math.max(last.e,last.t+.25);if(nx&&nx.t0-end<1)end=nx.t0;g.t1=nx?Math.min(end,nx.t0):end});
   S.gs=gs;mark();
 }
-function caption(t){
-  const g=S.gs.find(g=>t>=g.t0&&t<g.t1);if(!g)return;
+function caption(t,ctx=window.__mainCtx,gs=S.gs,cy=S.st.y){
+  const g=gs.find(g=>t>=g.t0&&t<g.t1);if(!g)return;
   const st=S.st,maxW=960;
   let size=st.size;
   const words=g.ws.map(x=>({s:st.upper?x.w.toUpperCase():x.w,x}));
@@ -627,7 +678,7 @@ function caption(t){
   for(const w of words){w.m=ctx.measureText(w.s).width;const cur=lines[lines.length-1];const add=(cur.length?sp:0)+w.m;if(cur.length&&lw+add>maxW){lines.push([w]);lw=w.m}else{cur.push(w);lw+=add}}
   let k=1;if(st.pop){const p=clamp((t-g.t0)/.13,0,1);const c1=1.70158,c3=c1+1;k=.72+.28*(1+c3*(p-1)**3+c1*(p-1)**2)}
   let act=null;for(const w of g.ws)if(t>=w.t)act=w;
-  ctx.save();ctx.translate(W/2,st.y);ctx.scale(k,k);
+  ctx.save();ctx.translate(W/2,cy);ctx.scale(k,k);
   ctx.textBaseline='middle';ctx.textAlign='left';ctx.lineJoin='round';ctx.miterLimit=2;
   const lh=size*1.12,top=-(lines.length-1)*lh/2;
   lines.forEach((ln,li)=>{
@@ -645,7 +696,7 @@ function caption(t){
 function tick(){
   if(S.ready){
     const t=v.currentTime;
-    if(!v.paused&&t>=S.b-.01){if(S.exp)S.exp.finish();else{v.pause();v.currentTime=S.a}}
+    if(!v.paused&&!S.cap&&t>=S.b-.01){if(S.exp)S.exp.finish();else{v.pause();v.currentTime=S.a}}
     if(!v.paused||S.dirty){draw();S.dirty=false}
     if(!v.paused&&!S.drag&&(t>S.v1||t<S.v0))setView(S.v1-S.v0,t+(S.v1-S.v0)*.4);
     placePh();
@@ -719,11 +770,11 @@ async function getASR(){
   return S.asr;
 }
 const SR=16000;
-function rmsOf(s0,s1){const a=S.pcm,fr=320,n=Math.max(1,Math.floor((s1-s0)/fr)),r=new Float32Array(n);for(let i=0;i<n;i++){let q=0;const o=s0+i*fr;for(let j=0;j<fr;j++){const x=a[o+j]||0;q+=x*x}r[i]=Math.sqrt(q/fr)}return r}
+function rmsOf(s0,s1){const fr=320,n=Math.max(1,Math.floor((s1-s0)/fr)),r=new Float32Array(n);for(let i=0;i<n;i++){let q=0;const o=s0+i*fr;for(let j=0;j<fr;j++){const x=smp(o+j);q+=x*x}r[i]=Math.sqrt(q/fr)}return r}
 function speechThr(r){const so=[...r].sort((x,y)=>x-y),n=so.length,lo=so[Math.floor(n*.1)]||0,hi=so[Math.floor(n*.95)]||0;return Math.max(lo*2.5,Math.sqrt(lo*hi)*.45,1e-4)}
 /* spread words over the voiced parts between samples s0..s1, weighting by word length */
 function alignWords(words,s0,s1,thr){
-  s0=Math.max(0,Math.floor(s0));s1=Math.min(S.pcm.length,Math.floor(s1));
+  s0=Math.max(S.po,Math.floor(s0));s1=Math.min(S.po+S.pcm.length,Math.floor(s1));
   const r=rmsOf(s0,s1),n=r.length;if(thr==null)thr=speechThr(r);
   let iv=[],st=-1;
   for(let i=0;i<=n;i++){if(i<n&&r[i]>thr){if(st<0)st=i}else if(st>=0){iv.push([st,i]);st=-1}}
@@ -751,12 +802,12 @@ $('auto').addEventListener('click',async()=>{
   try{
     status('Loading the speech engine…');
     const asr=await getASR();
-    status('Reading the audio…');await pcm();
+    status('Reading the audio…');await pcm();ctRender();
     const c0=Math.floor(S.a*SR),c1=Math.floor(S.b*SR),wins=windowsOf(c0,c1),out=[];
     for(let i=0;i<wins.length;i++){
       status(`Listening to your clip… part ${i+1} of ${wins.length}`);
       await new Promise(r=>setTimeout(r,30));
-      const [w0,w1]=wins[i],seg=S.pcm.slice(w0,w1);
+      const [w0,w1]=wins[i],seg=pSlice(w0,w1);
       let pk=0;for(let j=0;j<seg.length;j++){const x=Math.abs(seg[j]);if(x>pk)pk=x}
       if(pk>0&&pk<.9){const g=.9/pk;for(let j=0;j<seg.length;j++)seg[j]*=g}
       const r=await asr(seg,{language:'english',task:'transcribe',return_timestamps:true,no_repeat_ngram_size:3});
@@ -798,11 +849,11 @@ function ctDraw(){
   // waveform
   const cw=Math.min(Wd,16000);wave.width=cw;wave.style.width=Wd+'px';
   const g=wave.getContext('2d'),Hh=wave.height;g.clearRect(0,0,cw,Hh);
-  if(S.pcm){
-    const a=S.pcm,s0=S.a*SR,per=L*SR/cw;g.fillStyle='#4fd1c5';
-    let pk=.02;for(let i=Math.floor(s0),e=Math.min(a.length,Math.floor(S.b*SR));i<e;i+=7){const q=Math.abs(a[i]);if(q>pk)pk=q}const k=.95/pk;
-    for(let x=0;x<cw;x++){const i0=Math.floor(s0+x*per),i1=Math.min(a.length,Math.floor(s0+(x+1)*per));let mn=0,mx=0;for(let i=i0;i<i1;i+=Math.max(1,Math.floor((i1-i0)/64))){const v=a[i];if(v<mn)mn=v;if(v>mx)mx=v}const y0=Hh/2-mx*k*Hh*.48,y1=Hh/2-mn*k*Hh*.48;g.fillRect(x,y0,1,Math.max(1,y1-y0))}
-  }else{g.fillStyle='#555';g.font='24px Outfit,sans-serif';g.fillText('Reading audio…',12,Hh/2+8)}
+  if(S.pcm&&covers(S.a,S.b)){
+    const a=S.pcm,s0=S.a*SR-S.po,per=L*SR/cw;g.fillStyle='#4fd1c5';
+    let pk=.02;for(let i=Math.max(0,Math.floor(s0)),e=Math.min(a.length,Math.floor(s0+L*SR));i<e;i+=7){const q=Math.abs(a[i]);if(q>pk)pk=q}const k=.95/pk;
+    for(let x=0;x<cw;x++){const i0=Math.max(0,Math.floor(s0+x*per)),i1=Math.min(a.length,Math.floor(s0+(x+1)*per));let mn=0,mx=0;for(let i=i0;i<i1;i+=Math.max(1,Math.floor((i1-i0)/64))){const v=a[i];if(v<mn)mn=v;if(v>mx)mx=v}const y0=Hh/2-mx*k*Hh*.48,y1=Hh/2-mn*k*Hh*.48;g.fillRect(x,y0,1,Math.max(1,y1-y0))}
+  }else{g.fillStyle='#555';g.font='24px Outfit,sans-serif';g.fillText(S.pcmP?'Reading audio…':S.file&&S.file.size>=BIG||S.noDecode?'Large video: the waveform appears after you auto-caption':'Reading audio…',12,Hh/2+8)}
   // words
   $('ctWords').innerHTML=S.words.map((w,i)=>{if(w.e<=S.a||w.t>=S.b)return'';const x=(w.t-S.a)*pps,wd=Math.max(14,(w.e-w.t)*pps);return`<div class="cw${wd<=30?' sm':''}" data-i="${i}" style="left:${x}px;width:${wd}px" title="${esc(w.w)} · ${fmtR(w.t-S.a)}">${esc(w.w)}</div>`}).join('');
   S.ctAct=-2;ctPh(v.currentTime);
@@ -869,6 +920,28 @@ for(const[k,id]of Object.entries(ctrls)){
 }
 $('reset').addEventListener('click',()=>{const lay=curLay();S.st={...DEF,lay:lay.id,y:lay.capY};syncStyle();regroup();try{localStorage.setItem('shortsStyle',JSON.stringify(S.st))}catch(_){}});
 syncStyle();
+/* font buttons + live caption preview */
+const FONTS=[...$('font').options].map(o=>({v:o.value,n:o.textContent}));
+$('fontBtns').innerHTML=FONTS.map(f=>`<button class="fb" data-f="${esc(f.v)}" style="font-family:'${esc(f.v)}',Impact,sans-serif;${f.v==='Montserrat'?'font-weight:900':''}">Aa Bb<small>${esc(f.n)}</small></button>`).join('');
+function markFont(){document.querySelectorAll('.fb').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===S.st.font))}
+$('fontBtns').addEventListener('click',e=>{const b=e.target.closest('.fb');if(!b)return;$('font').value=b.dataset.f;$('font').dispatchEvent(new Event('input'));markFont()});
+markFont();
+$('reset').addEventListener('click',markFont);
+FONTS.forEach(f=>document.fonts.load(`${f.v==='Montserrat'?'900 ':''}80px "${f.v}"`).catch(()=>{}));
+const PW=['This','is','how','your','captions','will','look'],pc=$('capPrev'),pctx=pc.getContext('2d');
+function prevFrame(now){
+  if(!$('pSty').hidden){
+    const per=.42,L=PW.length*per+.9,t=(now/1000)%L,n=S.st.n;
+    const ws=PW.map((w,i)=>({w,t:i*per,e:i*per+per*.92})),gs=[];
+    for(let i=0;i<ws.length;i+=n){const g=ws.slice(i,i+n);gs.push({t0:g[0].t,ws:g,t1:ws[i+n]?ws[i+n].t:g[g.length-1].e+.6})}
+    const gr=pctx.createLinearGradient(0,0,1080,440);gr.addColorStop(0,'#3a2a5c');gr.addColorStop(.55,'#1d3b4f');gr.addColorStop(1,'#14261c');
+    pctx.fillStyle=gr;pctx.fillRect(0,0,1080,440);
+    pctx.fillStyle='rgba(255,255,255,.05)';for(let i=0;i<6;i++){pctx.beginPath();pctx.arc(120+i*190,80+(i%2)*260,70+i*8,0,7);pctx.fill()}
+    caption(t,pctx,gs,220);
+  }
+  requestAnimationFrame(prevFrame);
+}
+requestAnimationFrame(prevFrame);
 document.fonts.load(`900 80px "Montserrat"`);
 document.fonts.load(`80px "${S.st.font}"`).then(mark);
 document.fonts.ready.then(mark);
