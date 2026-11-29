@@ -363,7 +363,7 @@ v.addEventListener('loadedmetadata',()=>{
   ['play','auto','fit','add','exp','ctPlay'].forEach(id=>$(id).disabled=false);
   S.v0=0;S.v1=S.dur;
   buildBoxes();setView(S.dur,S.dur/2);thumbs();mark();
-  S.pps=0;S.noDecode=false;S.po=0;if(file.size<BIG)pcm().then(ctRender).catch(e=>{console.warn('audio decode',e);ctRender()});
+  S.pps=0;S.noDecode=false;S.po=0;setTimeout(()=>pcm(false).then(ctRender).catch(e=>{console.warn('audio decode',e);ctRender()}),0);
   status(S.dur>MAX?'Long video: drag the yellow clip on the timeline to pick your 60 seconds.':'Ready. Frame your boxes, then auto-caption.');
 });
 v.addEventListener('seeked',mark);v.addEventListener('loadeddata',mark);
@@ -581,12 +581,14 @@ const BIG=300*1048576;
 const covers=(a,b)=>S.pcm&&S.po<=Math.floor(a*16000)+4800&&S.po+S.pcm.length>=Math.floor(b*16000)-4800;
 const smp=i=>S.pcm[i-S.po]||0;
 const pSlice=(x,y)=>S.pcm.slice(Math.max(0,x-S.po),Math.max(0,y-S.po));
-async function pcm(){
+async function pcm(capture=true){
   if(covers(S.a,S.b))return S.pcm;
-  if(S.pcmP)return S.pcmP;
+  const small=S.file.size<BIG&&S.dur<=1200&&!S.noDecode;
+  if(!capture&&!small)return null;
+  if(S.pcmP){const r=await S.pcmP.catch(()=>null);if(covers(S.a,S.b))return S.pcm;if(!capture)return r}
   const f=S.file;S.pcmP=(async()=>{
     let out=null,po=0;
-    if(f.size<BIG&&!S.noDecode){
+    if(small){
       try{
         const buf=await f.arrayBuffer();
         const oc=new OfflineAudioContext(1,16000,16000);
@@ -595,7 +597,7 @@ async function pcm(){
         for(let c=0;c<ab.numberOfChannels;c++){const d=ab.getChannelData(c);for(let i=0;i<n;i++)out[i]+=d[i]/ab.numberOfChannels}
       }catch(e){console.warn('whole-file decode failed, recording clip audio instead',e);S.noDecode=true;out=null}
     }
-    if(!out){const r=await captureClip(S.a,S.b);out=r.data;po=r.po}
+    if(!out){if(!capture)return null;const r=await captureClip(S.a,S.b);out=r.data;po=r.po}
     if(f===S.file){S.pcm=out;S.po=po}
     return out;
   })();
@@ -871,7 +873,7 @@ function ctDraw(){
     const a=S.pcm,s0=S.a*SR-S.po,per=L*SR/cw;g.fillStyle='#4fd1c5';
     let pk=.02;for(let i=Math.max(0,Math.floor(s0)),e=Math.min(a.length,Math.floor(s0+L*SR));i<e;i+=7){const q=Math.abs(a[i]);if(q>pk)pk=q}const k=.95/pk;
     for(let x=0;x<cw;x++){const i0=Math.max(0,Math.floor(s0+x*per)),i1=Math.min(a.length,Math.floor(s0+(x+1)*per));if(i1<=i0)continue;let mn=0,mx=0;for(let i=i0;i<i1;i+=Math.max(1,Math.floor((i1-i0)/64))){const v=a[i];if(v<mn)mn=v;if(v>mx)mx=v}const y0=Hh/2-mx*k*Hh*.48,y1=Hh/2-mn*k*Hh*.48;g.fillRect(x,y0,1,Math.max(1,y1-y0))}
-  }else{g.fillStyle='#555';g.font='24px Outfit,sans-serif';g.fillText(S.pcmP?'Reading audio…':S.pcm?'Moved the clip? Auto-caption again to load this part’s waveform':S.file&&S.file.size>=BIG||S.noDecode?'Large video: the waveform appears after you auto-caption':'Reading audio…',12,Hh/2+8)}
+  }else{g.fillStyle='#555';g.font='24px Outfit,sans-serif';g.fillText(S.pcmP?'Reading audio…':S.pcm?'Moved the clip? Auto-caption again to load this part’s waveform':S.file&&(S.file.size>=BIG||S.dur>1200)||S.noDecode?'Long or large video: the waveform appears after you auto-caption':'Reading audio…',12,Hh/2+8)}
   // words
   $('ctWords').innerHTML=S.words.map((w,i)=>{if(w.e<=S.a||w.t>=S.b)return'';const x=(w.t-S.a)*pps,wd=Math.max(14,(w.e-w.t)*pps);return`<div class="cw${wd<=30?' sm':''}" data-i="${i}" style="left:${x}px;width:${wd}px" title="${esc(w.w)} · ${fmtR(w.t-S.a)}">${esc(w.w)}</div>`}).join('');
   S.ctAct=-2;ctPh(v.currentTime);
